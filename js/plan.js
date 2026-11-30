@@ -321,11 +321,12 @@ window.PLAN = {
     flow: '네 가지를 함께 돌려 노출 → 관심 → 유입 → 확산으로 이어지게 한다.',
     // 원드라마 유튜브 채널에 올린 예고편 (쇼츠)
     youtubePosted: [
-      { at: '2026-11-30', title: '이혼전쟁 All or Nothing (11/30 9시 공개 예약)', link: 'https://youtube.com/shorts/d1Dt-jqNDkk' }, // 11/26에 올려 예약. 2분 48초 버전
+      // 11/30 15시 유튜브 스튜디오에서 확인: 러브 인 타일랜드만 「예약됨」, 나머지는 모두 「공개」
       { at: '2026-11-30', title: '러브 인 타일랜드 (11/30 18시 공개 예약)', link: 'https://youtube.com/shorts/k9Cia-pbFUU' }, // 11/26에 올려 예약. 64초 버전
-      { at: '2026-11-27', title: '며느리가 친정을 숨김 (11/27 8시 50분 공개 예약)', link: 'https://youtube.com/shorts/ScTKYQ3H4Rk' }, // 11/26에 올려 예약. 69초 버전
-      { at: '2026-11-26', title: '커플지옥', link: 'https://youtube.com/shorts/o-AjTtoE6Ws' }, // 11/26 18시 공개 예약으로 올림
-      { at: '2026-11-27', title: '재벌가 액막이 신부 (11/27 17시 공개 예약)', link: 'https://youtube.com/shorts/2KsdPReBHNY' }, // 11/26에 올려 예약. 공개 전에는 비공개
+      { at: '2026-11-30', title: '이혼전쟁 All or Nothing', link: 'https://youtube.com/shorts/d1Dt-jqNDkk' }, // 11/30 9시 공개됨. 2분 48초 버전
+      { at: '2026-11-27', title: '며느리가 친정을 숨김', link: 'https://youtube.com/shorts/ScTKYQ3H4Rk' }, // 11/27 8시 50분 공개됨. 69초 버전
+      { at: '2026-11-26', title: '커플지옥', link: 'https://youtube.com/shorts/o-AjTtoE6Ws' }, // 11/26 18시 공개됨
+      { at: '2026-11-27', title: '재벌가 액막이 신부', link: 'https://youtube.com/shorts/2KsdPReBHNY' }, // 11/27 17시 공개됨
       { at: '2026-11-23', title: '청소부의 두번째 결혼', link: 'https://youtube.com/shorts/eKhPIsuW43M' }, // 배경음악 저작권으로 차단된 iNaSSZNomHk 대신 새 배경음악 버전
       { at: '2026-11-23', title: '악녀는 모래시계를 되돌린다', link: 'https://youtube.com/shorts/6X2-sKLuDOc' },
       { at: '2026-11-23', title: '천하의 나쁜 X', link: 'https://youtube.com/shorts/VUP9UhQbi7o' },
@@ -342,11 +343,12 @@ window.PLAN = {
     ],
     // 페이스북 페이지에 올린 예고편 (릴스, 재생 목록 「원드라마 예고편」). 11/26 메타 비즈니스 스위트에서 확인
     facebookPosted: [
-      { at: '2026-11-30', title: '러브 인 타일랜드' }, // 11/26에 올려 11/30 18시 게시 예약
-      { at: '2026-11-30', title: '이혼전쟁 All or Nothing' }, // 11/26에 올려 11/30 9시 게시 예약
-      { at: '2026-11-27', title: '며느리가 친정을 숨김' }, // 11/26에 올려 11/27 8시 50분 게시 예약. 69초 버전
-      { at: '2026-11-26', title: '커플지옥' }, // 11/26 18시 게시 예약으로 올림
-      { at: '2026-11-27', title: '재벌가 액막이 신부' }, // 11/26에 올려 11/27 17시 게시 예약
+      // 11/30 15시 메타 비즈니스 스위트 「게시됨」 목록에서 확인: 러브 인 타일랜드만 아직 예약 상태
+      { at: '2026-11-30', title: '러브 인 타일랜드 (11/30 18시 게시 예약)' }, // 11/26에 올려 예약
+      { at: '2026-11-30', title: '이혼전쟁 All or Nothing' }, // 11/30 9시 게시됨
+      { at: '2026-11-27', title: '며느리가 친정을 숨김' }, // 11/27 8시 50분 게시됨. 69초 버전
+      { at: '2026-11-26', title: '커플지옥' }, // 11/26 18시 게시됨
+      { at: '2026-11-27', title: '재벌가 액막이 신부' }, // 11/27 17시 게시됨
       { at: '2026-11-26', title: '황녀님의 퀸력' },
       { at: '2026-11-26', title: '망돌이 된 최애가 귀신붙어 찾아왔다' },
       { at: '2026-11-26', title: '원수를 사랑하라' },
@@ -362,8 +364,12 @@ window.PLAN = {
       { at: '', title: '계약결혼, 사냥개가 되겠습니다' },
     ],
     facebookReels: 'https://www.facebook.com/ONEstoreDrama/reels/',
-    // 인스타그램 @onestoredrama에 올린 작품 릴스. 11/26 프로필에서 확인
+    // 인스타그램 @onestoredrama에 올린 작품 릴스. 11/30 프로필 릴스 탭에서 확인 (위 4편이 11/26 뒤에 새로 올라옴)
     instagramPosted: [
+      { title: '이혼전쟁 All or Nothing', link: 'https://www.instagram.com/reel/DgWT6GvCGem/' },
+      { title: '재벌가 액막이 신부', link: 'https://www.instagram.com/reel/DgPM6oQsGfq/' },
+      { title: '며느리가 친정을 숨김', link: 'https://www.instagram.com/reel/DgOV8uWMAg0/' },
+      { title: '수영부 또라이에게 찍혀버렸다', link: 'https://www.instagram.com/reel/DgMyimJi8jG/' },
       { title: '미친 BL소설에서 살아남기', link: 'https://www.instagram.com/reel/DgMQWjViS6f/' },
       { title: '브라이덜샤워', link: 'https://www.instagram.com/reel/DgKBNRYC1pz/' },
       { title: '전직 특수부대 요원, 괴물 순경이 되다', link: 'https://www.instagram.com/reel/DgJ2TH5C7ra/' },
