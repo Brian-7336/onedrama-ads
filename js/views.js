@@ -658,7 +658,8 @@
         if (t.getDay() === 0 || t.getDay() === 6 || (d.skip || []).includes(iso)) continue;
         days.push((t.getMonth() + 1) + '/' + t.getDate() + ' (' + dow[t.getDay()] + ')');
       }
-      const cell = (t) => !t ? '<td class="muted">–</td>' : '<td><strong>' + h(t) + '</strong> <span class="muted small">' + h(cpOf(t)) + '</span>' +
+      const first = d.first || {};
+      const cell = (t) => !t ? '<td class="muted">–</td>' : '<td><strong>' + h(t) + '</strong> <span class="muted small">' + h(cpOf(t)) + ' · ' + h(first[t] || '최초 공개일 모름') + '</span>' +
         (done.has(key(t)) ? ' <span class="tag ok">올림</span>' : ready.has(key(t)) ? ' <span class="tag accent">파일 준비됨</span>' : '') + '</td>';
       return '<div class="card" id="daily"><h2>평일 예고편 올리기 추천 <span class="muted small">하루 두 번 · ' + d.slots.map((s) => s[1] + ' ' + s[2]).join(', ') + ' · 오전 ' + d.am.length + '편, 오후 ' + d.pm.length + '편</span></h2>' +
         kv(d.notes) +
