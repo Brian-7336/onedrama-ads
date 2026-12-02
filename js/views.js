@@ -639,7 +639,7 @@
       const key = (t) => String(t || '').replace(/[\s,!?.:·\-_~]/g, '').toLowerCase();
       const cpOf = (t) => ((window.WORKS_DATA || []).find((w) => key(w.title) === key(t)) || {}).cp || '';
       const cpCell = (t) => { const c = cpOf(t); return c ? '<td>' + h(c) + '</td>' : '<td class="muted">–</td>'; };
-      return '<div class="card" id="posted"><h2>채널에 올린 작품 <span class="muted small">예고편 · 유튜브 ' + yt.length + '편, 페이스북 ' + fb.length + '편, 인스타그램 ' + ig.length + '편 · 11/26 확인</span></h2>' +
+      return '<div class="card" id="posted"><h2>채널에 올린 작품 <span class="muted small">예고편 · 유튜브 ' + yt.length + '편, 페이스북 ' + fb.length + '편, 인스타그램 ' + ig.length + '편 · 12/2 확인</span></h2>' +
         '<div class="tablewrap"><table><thead><tr><th>작품</th><th>CP</th><th>유튜브 (쇼츠)</th><th>페이스북 (릴스)</th><th>인스타그램 (릴스)</th></tr></thead><tbody>' +
         titles.map((t) => '<tr><td><strong>' + h(t) + '</strong>' + note(t) + '</td>' + cpCell(t) + cell(yt, t) + cell(fb, t, P.sns.facebookReels) + igCell(t) + '</tr>').join('') +
         '</tbody></table></div><p class="small muted" style="margin:8px 0 0">페이스북은 릴스마다 주소를 적어 두지 않아 릴스 목록으로 연결한다. 인스타그램은 올린 날짜를 적어 두지 않았다.</p></div>';
@@ -663,6 +663,9 @@
         (done.has(key(t)) ? ' <span class="tag ok">올림</span>' : ready.has(key(t)) ? ' <span class="tag accent">파일 준비됨</span>' : '') + '</td>';
       return '<div class="card" id="daily"><h2>평일 예고편 올리기 추천 <span class="muted small">하루 두 번 · ' + d.slots.map((s) => s[1] + ' ' + s[2]).join(', ') + ' · 오전 ' + d.am.length + '편, 오후 ' + d.pm.length + '편</span></h2>' +
         kv(d.notes) +
+        ((d.extra || []).length ? '<h3>따로 올리는 작품 <span class="muted small">평일 순서와 별도 · 공개 전 사전 홍보</span></h3><div class="tablewrap"><table><thead><tr><th>날짜</th><th>시각</th><th>작품</th><th>올릴 것</th></tr></thead><tbody>' +
+          d.extra.map((x) => { const t = new Date(x.at + 'T00:00:00'); return '<tr><td>' + (t.getMonth() + 1) + '/' + t.getDate() + ' (' + dow[t.getDay()] + ')</td><td>' + h(x.time) + '</td><td><strong>' + h(x.title) + '</strong> <span class="muted small">' + h(cpOf(x.title)) + '</span></td><td class="small" style="white-space:normal;min-width:320px">' + h(x.what) + '</td></tr>'; }).join('') +
+          '</tbody></table></div>' : '') +
         '<div class="tablewrap" style="margin-top:12px"><table><thead><tr><th>날짜</th>' + d.slots.map((s) => '<th>' + h(s[1]) + ' <span class="muted small">' + h(s[2]) + '</span></th>').join('') + '</tr></thead><tbody>' +
         days.map((day, i) => '<tr><td>' + h(day) + '</td>' + cell(d.am[i]) + cell(d.pm[i]) + '</tr>').join('') +
         '</tbody></table></div></div>';
