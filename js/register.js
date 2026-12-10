@@ -347,5 +347,5 @@
     return { total: keys.length, done: keys.filter((k) => st[k] && st[k] !== '반려').length };
   }
 
-  window.Register = { buildCsv, fileRows, problems, progress, FILES, filesOf, phaseId };
+  window.Register = { searchGroups, buildCsv, fileRows, problems, progress, FILES, filesOf, phaseId };
 })();

@@ -31,6 +31,20 @@
   }
   const AUTO_BENEFIT = /^(1~\d+화|1화) 무료(로 보기)?$|^지금 보러가기$/;
 
+  const WHOLE_TAIL = 3.2;   // 통째로 쓰는 예고편 뒤에 붙는 끝 화면(초)
+  const SHORT_MAX = 58;     // 1분 미만 판의 전체 길이 한도(초). 끝 화면까지 더한 길이다. 녹화하면 0.5초쯤 늘어나 여유를 둔다
+  // 1분 미만 판이 따로 필요한지: 전체 길이 판이 이미 1분 미만이면 필요 없다.
+  const needShort = (code) => { const s = sources()[code]; return !!(s && s.dur + WHOLE_TAIL >= 60); };
+  const shortSkip = (key) => key.split('_')[1] === 'vtr60' && !!sources()[codeOf(key)] && !needShort(codeOf(key));
+  // 1분 미만 판에서 예고편을 어디까지 쓸지. 한도 바로 앞에서 끊되, 대사 도중이면 그 대사가 시작되기 전에서 끊는다.
+  function cutEnd(code) {
+    const s = sources()[code] || { dur: 0 }, L = SHORT_MAX - WHOLE_TAIL;
+    if (s.dur <= L) return s.dur;
+    let e = L;
+    const sb = subsOf(code);
+    [sb && sb.cues, sb && sb.en && sb.en.cues].forEach((cs) => (cs || []).forEach((c) => { if (c[0] < e && c[1] > e && c[0] > L - 8) e = c[0]; }));
+    return Math.floor(e * 10) / 10;
+  }
   // 소재 칸이 요구하는 크기·길이
   function target(key) {
     const id = key.split('_')[1];
@@ -40,6 +54,8 @@
       return { id, W: wide ? 1920 : 1080, H: wide ? 1080 : 1920, kind: 'video', dur: src.dur || 0, name: '공식 계정용 예고편' };
     }
     const t = P.creativeTypes.find((c) => c.id === id);
+    // 세로 예고편: 예고편을 통째로 쓰고 끝 화면을 덧붙인다 (공식 계정용 예고편과 같은 형식).
+    if (id === 'vtr' || id === 'vtr60') { const code = codeOf(key), src = sources()[code] || {}, short = id === 'vtr60'; return { id, W: 1080, H: 1920, kind: 'video', dur: src.dur ? r1((short ? cutEnd(code) : src.dur) + WHOLE_TAIL) : 0, name: t ? t.name : '세로 예고편', whole: true, short }; }
     const e = window.Assets.expected(id, t ? t.spec : '9:16');
     let W = 1080, H = 1920;
     if (e.sizes.length) { W = e.sizes[0][0]; H = e.sizes[0][1]; }
@@ -153,20 +169,34 @@
     });
     return cues;
   }
-  async function setSubs(code, file) {
+  async function setSubs(code, file, lang) {
     const buf = new Uint8Array(await file.arrayBuffer());
     let text;
     if (buf[0] === 0xff && buf[1] === 0xfe) text = new TextDecoder('utf-16le').decode(buf);
     else { try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (e) { text = new TextDecoder('euc-kr').decode(buf); } }
     const cues = parseSrt(text);
     if (!cues.length) throw new Error('자막을 읽지 못했습니다 (.srt 형식인지 확인해 주세요)');
-    Store.update((st) => { (st.subtitles = st.subtitles || {})[code] = { name: file.name, cues }; });
+    // 영어 자막은 한글 자막 아래에 작게 함께 넣는다. lang을 안 주면 파일 이름(_en, _eng)으로 가린다.
+    const en = lang === 'en' || (lang == null && /(^|[_ .-])(en|eng)\.srt$/i.test(file.name));
+    Store.update((st) => {
+      const all = (st.subtitles = st.subtitles || {}), cur = all[code];
+      if (en) all[code] = Object.assign({ name: '', cues: [] }, cur, { en: { name: file.name, cues } });
+      else all[code] = Object.assign(cur && cur.en ? { en: cur.en } : {}, { name: file.name, cues });
+    });
     return cues;
   }
   // 원본의 a~b초에 걸치는 자막만 뽑는다 (시각은 원본 기준 그대로).
   function cuesFor(code, a, b) {
     const sb = subsOf(code);
-    return sb ? sb.cues.filter((c) => c[1] > a && c[0] < b).map((c) => c.slice()) : [];
+    if (!sb) return [];
+    const en = (sb.en && sb.en.cues) || [];
+    const both = sb.cues.length && en.length;
+    // 한글 줄마다 시간이 가장 많이 겹치는 영어 줄을 넷째 칸에 붙인다. 한글 자막이 없으면 영어만 쓴다.
+    return (sb.cues.length ? sb.cues : en).filter((c) => c[1] > a && c[0] < b).map((c) => {
+      const o = c.slice(0, 3);
+      if (both) { let best = null, bo = 0; en.forEach((e) => { const ov = Math.min(c[1], e[1]) - Math.max(c[0], e[0]); if (ov > bo) { bo = ov; best = e; } }); if (best && bo >= 0.2) o[3] = best[2]; }
+      return o;
+    });
   }
   const srcTime = (r, t) => { let x = t; for (const sg of r.segs) { const d = sg[1] - sg[0]; if (x <= d) return sg[0] + x; x -= d; } return r.segs[r.segs.length - 1][1]; };
 
@@ -211,10 +241,10 @@
     const dir = (x) => x.p.slice(0, x.p.lastIndexOf('/') + 1);
     const best = (arr, score) => arr.map((x) => ({ x, s: score(x) })).sort((a, b) => b.s - a.s || (a.x.p < b.x.p ? -1 : 1))[0];
     const vids = list.filter((x) => /\.(mp4|mov|m4v|webm|mkv)$/.test(x.n));
-    const v = best(vids, (x) => (TRAILER.test(x.p) ? 100 : EP1.test(x.p) ? 40 : 0) + (/clean|클린|자막\s*없/.test(x.n) ? 10 : 0) + (/\.mp4$/.test(x.n) ? 5 : 0) - (/[_ -](en|eng)\./.test(x.n) ? 5 : 0));
+    const v = best(vids, (x) => (TRAILER.test(x.p) ? 100 : EP1.test(x.p) ? 40 : 0) + (/clean|클린|자막\s*없/.test(x.n) ? 10 : 0) + (/\.mp4$/.test(x.n) ? 5 : 0) - (/[_ -](en|eng)\./.test(x.n) ? 5 : 0) - (/sns|업로드용/.test(x.n) ? 200 : 0));   // 이미 만든 SNS 업로드용 파일은 원본이 아니다
     const video = v ? v.x : null;
     const kind = !video ? '' : TRAILER.test(video.p) ? '예고편' : EP1.test(video.p) ? '1화' : '첫 영상';
-    let subs = null;
+    let subs = null, subsEn = null;
     if (video) {
       const vs = stem(video.n);
       const sb = best(list.filter((x) => /\.srt$/.test(x.n)), (x) => {
@@ -223,18 +253,75 @@
         return rel ? rel + (dir(x) === dir(video) ? 20 : 0) - (/[_ -](en|eng)\.srt$/.test(x.n) ? 40 : 0) + (/[_ -](ko|kor)\.srt$/.test(x.n) ? 10 : 0) : -1;
       });
       if (sb && sb.s > 0) subs = sb.x;
+      const isEn = (x) => /[_ -](en|eng)\.srt$/.test(x.n) || /eng/.test(dir(x));
+      const se = best(list.filter((x) => /\.srt$/.test(x.n) && isEn(x) && x !== subs), (x) => {
+        const ss = stem(x.n);
+        const rel = (vs.startsWith(ss) || ss.startsWith(vs) ? 50 : 0) + (kind === '예고편' && TRAILER.test(x.p) ? 30 : 0) + (kind === '1화' && EP1.test(x.p) && !TRAILER.test(x.p) ? 30 : 0);
+        return rel ? rel + (dir(x) === dir(video) ? 20 : 0) : -1;
+      });
+      if (se && se.s > 0) subsEn = se.x;
     }
     const po = best(list.filter((x) => /\.(jpe?g|png|webp)$/.test(x.n)), (x) => (/포스터|poster/.test(x.p) ? 50 : 0) + (/키비주얼|key ?visual|kv/.test(x.p) ? 20 : 0) + (/세로|vertical|9x16|9_16/.test(x.p) ? 10 : 0) - (/가로|horizontal|16x9|16_9/.test(x.p) ? 10 : 0) - (/스틸|still|로고|logo|썸네일|thumb/.test(x.p) ? 60 : 0));
-    return { video: video && video.f, kind, subs: subs && subs.f, poster: po && po.s > 0 ? po.x.f : null, counts: { files: list.length, videos: vids.length } };
+    return { video: video && video.f, kind, subs: subs && subs.f, subsEn: subsEn && subsEn.f, poster: po && po.s > 0 ? po.x.f : null, counts: { files: list.length, videos: vids.length } };
   }
   async function setFolder(code, files) {
     const c = pickFromFolder(files);
     const got = [], miss = [];
     if (c.video) { await setSource(code, c.video); got.push(c.kind + ' ' + c.video.name); } else miss.push('영상');
-    if (c.subs) { try { const cu = await setSubs(code, c.subs); got.push('자막 ' + c.subs.name + ' (' + cu.length + '줄)'); } catch (e) { miss.push('자막(읽지 못함)'); } } else miss.push('자막');
+    if (c.subs) { try { const cu = await setSubs(code, c.subs, 'ko'); got.push('자막 ' + c.subs.name + ' (' + cu.length + '줄)'); } catch (e) { miss.push('자막(읽지 못함)'); } } else miss.push('자막');
+    if (c.subsEn) { try { const cu = await setSubs(code, c.subsEn, 'en'); got.push('영어 자막 ' + c.subsEn.name + ' (' + cu.length + '줄)'); } catch (e) { miss.push('영어 자막(읽지 못함)'); } } else miss.push('영어 자막');
     if (c.poster) { try { await setPoster(code, c.poster); got.push('포스터 ' + c.poster.name); } catch (e) { miss.push('포스터(읽지 못함)'); } } else miss.push('포스터');
     return { got, miss, counts: c.counts };
   }
+
+  // ---------- 내 컴퓨터의 작품 폴더에서 가져오기 ----------
+  // 사이트를 내 컴퓨터에서 열었을 때만 된다(python -m http.server). 광고_드라마목록/<CP>/<작품>/ 에서 예고편·자막·포스터를 골라 가져온다.
+  // 이 폴더는 깃에 올리지 않으므로 공개 사이트에는 없다.
+  const IS_LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const LOCAL_ROOT = '광고_드라마목록/';
+  const CP_DIR = { '스튜디오지니': '지니' };
+  const nk = (s) => String(s).normalize('NFC').toLowerCase().replace(/[^0-9a-zㄱ-힝一-鿿]/g, '');
+  async function listDir(url) {
+    const res = await fetch(url, { cache: 'no-store' });
+    if (!res.ok) throw new Error('폴더 목록을 읽지 못했습니다');
+    const doc = new DOMParser().parseFromString(await res.text(), 'text/html');
+    return [...doc.querySelectorAll('li a')].map((a) => { const hr = a.getAttribute('href'); return { name: decodeURIComponent(hr).replace(/\/$/, ''), dir: /\/$/.test(hr), url: url + hr }; });
+  }
+  async function loadLocal(code) {
+    const w = Store.state.works.find((x) => x.code === code) || {};
+    let cps;
+    try { cps = (await listDir(LOCAL_ROOT)).filter((x) => x.dir); } catch (e) { throw new Error('광고_드라마목록 폴더를 읽지 못했습니다. 내 컴퓨터에서 연 사이트에서만 됩니다'); }
+    const want = nk(CP_DIR[w.cp] || w.cp || '');
+    cps.sort((a, b) => (nk(b.name) === want) - (nk(a.name) === want));
+    const t = nk(w.title || '');
+    let hit = null;
+    for (const cp of cps) {
+      const ds = (await listDir(cp.url)).filter((x) => x.dir);
+      hit = ds.find((d) => nk(d.name) === t) || ds.find((d) => nk(d.name).length >= 3 && (t.includes(nk(d.name)) || nk(d.name).includes(t)));
+      if (hit) break;
+    }
+    if (!hit) throw new Error('광고_드라마목록에 「' + (w.title || code) + '」 폴더가 없습니다');
+    const items = (await listDir(hit.url)).filter((x) => !x.dir);
+    const c = pickFromFolder(items);
+    const grab = async (x) => { const res = await fetch(x.url); if (!res.ok) throw new Error(x.name + ' 을(를) 읽지 못했습니다'); const b = await res.blob(); return new File([b], x.name, { type: /\.mp4$/i.test(x.name) ? 'video/mp4' : b.type }); };
+    const got = [], miss = [];
+    if (c.video) { await setSource(code, await grab(c.video)); Store.update((st) => { st.sources[code].localDir = hit.url; }); got.push(c.kind + ' ' + c.video.name); } else miss.push('영상');
+    if (c.subs) { const cu = await setSubs(code, await grab(c.subs), 'ko'); got.push('한글 자막 ' + c.subs.name + ' (' + cu.length + '줄)'); } else miss.push('한글 자막');
+    if (c.subsEn) { const cu = await setSubs(code, await grab(c.subsEn), 'en'); got.push('영어 자막 ' + c.subsEn.name + ' (' + cu.length + '줄)'); } else miss.push('영어 자막');
+    if (c.poster) { await setPoster(code, await grab(c.poster)); got.push('포스터 ' + c.poster.name); } else miss.push('포스터');
+    return { folder: hit.name, got, miss };
+  }
+  Actions.makerLocal = (el) => {
+    const code = el.dataset.code;
+    const b = window.UI.busy('로컬 폴더에서 가져오는 중');
+    loadLocal(code).then((x) => {
+      note('「' + x.folder + '」 폴더에서 가져왔습니다', (x.got.length ? '<ul>' + x.got.map((g) => '<li>' + h(g) + '</li>').join('') + '</ul>' : '') +
+        (x.miss.length ? '<p class="small muted">찾지 못한 것: ' + h(x.miss.join(', ')) + '. 아래 줄의 「넣기」로 직접 고를 수 있습니다.</p>' : '') +
+        (x.got.length ? '<p class="small muted">이제 「빈 칸 자동으로 만들기」를 누르면 세로 예고편이 만들어져 이 폴더에 저장됩니다.</p>' : ''));
+      window.App.render(true);
+    }).catch((e) => { toast('가져오지 못했습니다: ' + e.message); window.App.render(true); }).then(() => b.done());
+    return false;
+  };
 
   // ---------- 편집 내용 기본값 ----------
   function defaults(key) {
@@ -242,6 +329,12 @@
     const w = Store.state.works.find((x) => x.code === code) || {};
     const wd = (window.WORKS_DATA || []).find((x) => x.title === w.title && x.cp === w.cp) || {};
     const src = sources()[code] || { dur: 0 };
+    const whEnd = T.short ? cutEnd(code) : src.dur;
+    if (T.whole) return {
+      src: 'src|' + code, segs: [[0, whEnd]], tail: WHOLE_TAIL, end: WHOLE_TAIL, fit: 'cover', pos: 50,
+      subsOn: true, cues: cuesFor(code, 0, whEnd), poster: true, posterTitle: true,
+      genre: '', title: w.title || '', sub: '', hook: '', cta1: FORM.cta1, cta2: FORM.cta2, benefit: freeText(code), fmt: 2,
+    };
     const used = window.Calc.creativeIds(code).map((id) => ((Store.state.creatives[code + '_' + id] || {}).edit || {})).filter((e) => e.src === 'src|' + code && e.segs).map((e) => e.segs[0]);
     const L = T.dur || 15;
     const seg = pick(src, L, used);
@@ -517,7 +610,12 @@
         ctx.textAlign = 'center'; ctx.font = '800 ' + Math.round(46 * U) + 'px ' + FORM.sans;
         ctx.lineWidth = 6 * U; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineJoin = 'round';
         const ls = wrap(ctx, cue[2], W - 120 * U, 2);
-        ls.forEach((l, i) => { const yy = H - (tall ? 300 : 110) * U + i * 60 * U; ctx.strokeText(l, W / 2, yy); ctx.fillText(l, W / 2, yy); });
+        const y0 = H - (tall ? 300 : 110) * U;
+        ls.forEach((l, i) => { const yy = y0 + i * 60 * U; ctx.strokeText(l, W / 2, yy); ctx.fillText(l, W / 2, yy); });
+        if (cue[3]) {   // 영어 줄: 한글 아래에 작게
+          ctx.font = '600 ' + Math.round(32 * U) + 'px ' + FORM.sans; ctx.lineWidth = 5 * U;
+          wrap(ctx, cue[3], W - 140 * U, 2).forEach((l, i) => { const yy = y0 + (ls.length - 1) * 60 * U + 54 * U + i * 40 * U; ctx.strokeText(l, W / 2, yy); ctx.fillText(l, W / 2, yy); });
+        }
         ctx.globalAlpha = 1;
       }
     }
@@ -679,17 +777,33 @@
       URL.revokeObjectURL(m.url);
     }
   }
+  // 만든 세로 예고편을 내 컴퓨터의 작품 폴더에 저장한다. tools/serve.py 로 연 사이트에서, 「로컬 폴더에서 가져오기」로 가져온 작품만 된다.
+  async function saveLocal(key, file) {
+    const code = codeOf(key), s = sources()[code] || {};
+    if (!IS_LOCAL) return { ok: false, why: '내 컴퓨터에서 연 사이트가 아닙니다' };
+    if (!s.localDir) return { ok: false, why: '「로컬 폴더에서 가져오기」로 가져온 작품만 폴더에 저장합니다' };
+    const w = Store.state.works.find((x) => x.code === code) || {};
+    const base = String(w.title || code).replace(/[\\/:*?"<>|]/g, '').trim().replace(/\s+/g, '_');
+    const name = base + '_광고용_세로예고편' + (target(key).short ? '_1분' : '') + (/mp4/.test(file.type) ? '.mp4' : '.webm');
+    try {
+      const res = await fetch(s.localDir + encodeURIComponent(name), { method: 'PUT', body: file });
+      if (res.ok) return { ok: true, name, dir: decodeURIComponent(s.localDir) };
+      return { ok: false, why: res.status === 501 || res.status === 405 ? '사이트를 tools/serve.py 로 열어야 저장됩니다' : (await res.text()).slice(0, 80) };
+    } catch (e) { return { ok: false, why: e.message }; }
+  }
   // 만들어서 소재 칸에 넣고, 편집 내용을 함께 저장한다 (나중에 「수정」으로 다시 연다).
   async function makeInto(key, r, onp, ctl) {
     if (r.poster == null) r.poster = true;
     if (r.src === 'src|' + codeOf(key)) r.srcSig = srcSig(codeOf(key));
     const file = await make(key, r, onp, ctl);
     const problems = await window.Assets.put(key, file);
-    Store.update((s) => { const c = (s.creatives[key] = s.creatives[key] || {}); c.edit = r; c.file.made = true; });
+    const saved = target(key).whole ? await saveLocal(key, file) : null;   // 세로 예고편은 작품 폴더에도 바로 저장한다
+    Store.update((s) => { const c = (s.creatives[key] = s.creatives[key] || {}); c.edit = r; c.file.made = true; if (saved && saved.ok) c.saved = { name: saved.name, dir: saved.dir }; else delete c.saved; });
+    problems.saved = saved;
     return problems;
   }
 
-  // ---------- 공식 계정용 예고편 ----------
+  // ---------- 공식 계정용 예고편 (12/9부터 화면에서 쓰지 않는다. 소재 표의 세로 예고편 vtr·vtr60 으로 대신한다) ----------
   // 원본 영상(예고편)을 자르지 않고 통째로 우리 형식(오른쪽 위 로고, 자막, 뒤에 끝 화면 3.2초)으로 만든다.
   // 광고 소재 칸과 따로 보관한다 (파일: IndexedDB 'sns|작품 코드', 정보: state.sns).
   const SNS_TAIL = 3.2;
@@ -803,11 +917,15 @@
   function sourceRow(code) {
     const src = sources()[code];
     const ids = window.Calc.creativeIds(code);
-    const empty = ids.filter((id) => !(Store.state.creatives[code + '_' + id] || {}).file).length;
+    const empty = ids.filter((id) => !(Store.state.creatives[code + '_' + id] || {}).file && !shortSkip(code + '_' + id)).length;
     const input = '<input type="file" accept="video/*" data-chg="makerSource" data-code="' + h(code) + '" hidden>';
     const sb = subsOf(code);
     const sin = '<input type="file" accept=".srt,.txt" data-chg="makerSubs" data-code="' + h(code) + '" hidden>';
-    const subHtml = ' <span class="srcsub"><strong>자막</strong> ' + (sb ? h(sb.name) + ' <span class="muted small">' + sb.cues.length + '줄</span> <label class="link-btn">바꾸기' + sin + '</label>'
+    const sinEn = '<input type="file" accept=".srt,.txt" data-chg="makerSubs" data-lang="en" data-code="' + h(code) + '" hidden>';
+    const en = sb && sb.en;
+    const enHtml = ' <span class="srcsub"><strong>영어 자막</strong> ' + (en ? h(en.name) + ' <span class="muted small">' + en.cues.length + '줄</span> <label class="link-btn">바꾸기' + sinEn + '</label>'
+      : '<span class="muted">없음</span> <label class="btn sm upload">영어 자막(.srt) 넣기' + sinEn + '</label>') + '</span>';
+    const subHtml = ' <span class="srcsub"><strong>자막</strong> ' + (sb && sb.cues.length ? h(sb.name) + ' <span class="muted small">' + sb.cues.length + '줄</span> <label class="link-btn">바꾸기' + sin + '</label>'
       : '<span class="muted">없음</span> <label class="btn sm upload">자막 파일(.srt) 넣기' + sin + '</label>') + '</span>';
     // 포스터가 있는지는 한 번 확인한 뒤 다시 그린다.
     if (!(code in pcache)) posterOf(code).then(() => window.App.render(true));
@@ -819,9 +937,9 @@
     const posterHtml = ' <span class="srcsub"><strong>포스터</strong> ' + (po ? '<img class="pthumb" src="' + h(po.src) + '" alt="작품 포스터"> <label class="link-btn">바꾸기' + pin + '</label>'
       : '<span class="muted">없음</span> <label class="btn sm upload">포스터 넣기' + pin + '</label>') + '</span>';
     return '<div class="srcrow' + (src ? '' : ' need') + '"><strong>원본 영상</strong> ' +
-      (src ? '<span>' + h(src.name) + ' <span class="muted small">' + src.w + '×' + src.h + ' · ' + src.dur + '초</span></span> <label class="link-btn">바꾸기' + input + '</label> <label class="link-btn" title="작품 폴더를 고르면 예고편·자막·포스터를 다시 골라냅니다">폴더에서 다시 고르기' + fin + '</label>'
-        : '<span class="muted">없음. 작품 폴더를 고르면 그 안에서 예고편(없으면 1화)·자막·포스터를 골라냅니다.</span> <label class="btn primary srcpick">＋ 작품 폴더 고르기' + fin + '</label> <label class="link-btn">영상 파일 하나만 고르기' + input + '</label>') +
-      subHtml + posterHtml + (src && made ? ' <button class="sm' + (stale ? ' primary' : '') + '" data-act="makerRedoAll" data-code="' + h(code) + '" title="고쳐 둔 글자와 설정은 그대로 두고, 지금의 원본·자막·포스터로 다시 만듭니다">만든 소재 ' + made + '개 모두 다시 만들기' + (stale ? ' (' + stale + ' 반영)' : '') + '</button>' : '') + (src && empty ? ' <button class="sm primary" data-act="makerAuto" data-code="' + h(code) + '">빈 칸 ' + empty + '개 자동으로 만들기</button>' : '') + '</div>';
+      (src ? '<span>' + h(src.name) + ' <span class="muted small">' + src.w + '×' + src.h + ' · ' + src.dur + '초</span></span> ' + (IS_LOCAL ? '<button class="link-btn" data-act="makerLocal" data-code="' + h(code) + '" title="내 컴퓨터의 광고_드라마목록에서 예고편·자막·포스터를 다시 가져옵니다">로컬에서 다시 가져오기</button> ' : '') + '<label class="link-btn">바꾸기' + input + '</label> <label class="link-btn" title="작품 폴더를 고르면 예고편·자막·포스터를 다시 골라냅니다">폴더에서 다시 고르기' + fin + '</label>'
+        : '<span class="muted">없음. 작품 폴더를 고르면 그 안에서 예고편(없으면 1화)·자막·포스터를 골라냅니다.</span> ' + (IS_LOCAL ? '<button class="primary" data-act="makerLocal" data-code="' + h(code) + '">＋ 로컬 폴더에서 가져오기</button> ' : '') + '<label class="btn' + (IS_LOCAL ? '' : ' primary') + ' srcpick">＋ 작품 폴더 고르기' + fin + '</label> <label class="link-btn">영상 파일 하나만 고르기' + input + '</label>') +
+      subHtml + enHtml + posterHtml + (src && made ? ' <button class="sm' + (stale ? ' primary' : '') + '" data-act="makerRedoAll" data-code="' + h(code) + '" title="고쳐 둔 글자와 설정은 그대로 두고, 지금의 원본·자막·포스터로 다시 만듭니다">만든 소재 ' + made + '개 모두 다시 만들기' + (stale ? ' (' + stale + ' 반영)' : '') + '</button>' : '') + (src && empty ? ' <button class="sm primary" data-act="makerAuto" data-code="' + h(code) + '">빈 칸 ' + empty + '개 자동으로 만들기</button>' : '') + '</div>';
   }
   Actions.makerSource = (el) => {
     const file = el.files && el.files[0];
@@ -834,7 +952,7 @@
   Actions.makerSubs = (el) => {
     const file = el.files && el.files[0];
     if (!file) return false;
-    setSubs(el.dataset.code, file).then((c) => { toast('자막 ' + c.length + '줄을 넣었습니다. 이제 만드는 영상에 자막이 들어갑니다'); window.App.render(true); })
+    setSubs(el.dataset.code, file, el.dataset.lang || 'ko').then((c) => { toast('자막 ' + c.length + '줄을 넣었습니다. 이제 만드는 영상에 자막이 들어갑니다'); window.App.render(true); })
       .catch((e) => toast('자막을 넣지 못했습니다: ' + e.message));
     return false;
   };
@@ -864,8 +982,8 @@
         const st = box.querySelector('li[data-k="' + k + '"] .st');
         try {
           const problems = await makeInto(k, recipeOf(k), (p) => { st.textContent = Math.round(p * 100) + '%'; }, ctl);
-          st.textContent = problems.length ? '넣음 · 규격 확인: ' + problems[0] : '넣음 ✓';
-          st.className = 'st ' + (problems.length ? 'warn-t' : 'ok-t');
+          st.textContent = (problems.length ? '넣음 · 규격 확인: ' + problems[0] : '넣음 ✓') + (problems.saved ? (problems.saved.ok ? ' · 작품 폴더에 저장: ' + problems.saved.name : ' · 폴더에는 저장 안 됨 (' + problems.saved.why + ')') : '');
+          st.className = 'st ' + (problems.length || (problems.saved && !problems.saved.ok) ? 'warn-t' : 'ok-t');
           ok++;
         } catch (e) { st.textContent = '실패: ' + e.message; st.className = 'st bad-t'; }
       }
@@ -878,7 +996,7 @@
   // 빈 칸을 차례로 만든다.
   Actions.makerAuto = (el) => {
     const code = el.dataset.code;
-    runBatch(window.Calc.creativeIds(code).map((id) => code + '_' + id).filter((k) => !(Store.state.creatives[k] || {}).file), defaults, '빈 칸');
+    runBatch(window.Calc.creativeIds(code).map((id) => code + '_' + id).filter((k) => !(Store.state.creatives[k] || {}).file && !shortSkip(k)), defaults, '빈 칸');
     return false;
   };
   // 자막 없이 만든 영상: 자막 파일이 있는데 편집 내용에 자막이 없는 자동 제작 영상.
@@ -912,6 +1030,13 @@
   function redoRecipe(k) {
     const code = codeOf(k), T = target(k), src = sources()[code];
     const r = JSON.parse(JSON.stringify(Store.state.creatives[k].edit));
+    if (T.whole) {   // 통째 예고편: 지금의 원본·자막으로 새로 짜고, 고쳐 둔 글자만 살린다
+      const d = defaults(k);
+      ['title', 'cta1', 'posterTitle', 'subsOn'].forEach((f) => { if (r[f] != null) d[f] = r[f]; });
+      if (r.benefit && !AUTO_BENEFIT.test(r.benefit)) d.benefit = r.benefit;
+      if (d.subsOn === false) d.cues = [];
+      return d;
+    }
     r.poster = r.poster !== false;
     // 버튼 글자를 손으로 고치지 않았으면 문서의 무료 회차 수로 다시 맞춘다.
     if (T.kind === 'video' && (!r.benefit || AUTO_BENEFIT.test(r.benefit))) r.benefit = freeText(code);
@@ -1085,7 +1210,16 @@
     box.addEventListener('close', () => { stop(); URL.revokeObjectURL(m.url); });
     show();
   }
-  Actions.makerOpen = (el) => { const b = window.UI.busy('편집기를 여는 중'); openEditor(el.dataset.key).catch((e) => toast('편집기를 열지 못했습니다: ' + e.message)).then(() => b.done()); return false; };
+  Actions.makerOpen = (el) => {
+    const key = el.dataset.key;
+    if (target(key).whole) {   // 통째 예고편은 자르는 편집 없이 바로 만든다
+      if (shortSkip(key)) { toast('예고편이 이미 1분 미만이라 전체 길이 판 하나면 됩니다'); return false; }
+      if (!sources()[codeOf(key)]) { toast('먼저 이 작품의 예고편을 가져와 주세요 (로컬 폴더에서 가져오기)'); return false; }
+      runBatch([key], (k) => ((Store.state.creatives[k] || {}).edit ? redoRecipe(k) : defaults(k)), '세로 예고편');
+      return false;
+    }
+    const b = window.UI.busy('편집기를 여는 중'); openEditor(el.dataset.key).catch((e) => toast('편집기를 열지 못했습니다: ' + e.message)).then(() => b.done()); return false;
+  };
 
-  window.Maker = { snsPanel, snsReady, sourceRow, setSource, setSubs, setPoster, posterOf, pickFromFolder, parseSrt, target, defaults, make, makeInto, analyze, pick, draw, openEditor };
+  window.Maker = { shortSkip, needShort, cutEnd, snsPanel, snsReady, sourceRow, setSource, setSubs, setPoster, posterOf, pickFromFolder, parseSrt, target, defaults, make, makeInto, analyze, pick, draw, openEditor };
 })();

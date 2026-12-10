@@ -108,11 +108,19 @@
     st.ig.on = true;
     log('ig', '인스타그램 계정 @' + st.ig.username + ' 을 찾았습니다' + (st.ig.match ? '' : ' (원드라마 공식 계정 @' + IG_NAME + ' 이 아닙니다)'), st.ig.match ? 'ok' : 'bad');
   }
-  // 올릴 작품: 게시 칸에서 고른 작품. 올릴 영상은 그 작품으로 만든 공식 계정용 예고편.
+  // 올릴 작품: 게시 칸에서 고른 작품. 올릴 영상은 위 소재 표에서 만든 세로 예고편(전체 길이 판, 없으면 1분 미만 판).
+  // 12/9: 여기서 따로 만들던 「우리 스타일로 편집」 단계는 없앴다. 표의 「만들기」와 같은 영상이라 겹쳤다.
+  function madeTrailer(code) {
+    for (const id of ['vtr', 'vtr60']) {
+      const f = (S().creatives[code + '_' + id] || {}).file;
+      if (f) return { key: code + '_' + id, file: f, short: id === 'vtr60' };
+    }
+    return null;
+  }
   const igWork = () => { const ws = S().works; return ws.find((w) => w.code === cfg().igWork) || ws[0] || null; };
   function igPick() {
-    const w = igWork(), r = w && window.Maker.snsReady(w.code);
-    return r ? { key: 'sns|' + w.code, code: w.code, label: w.title + ' · 공식 계정용 예고편 (' + r.file.dur + '초, ' + r.file.at + ' 만듦)', type: r.file.type, name: r.file.name, dur: r.file.dur, stale: r.stale } : null;
+    const w = igWork(), r = w && madeTrailer(w.code);
+    return r ? { key: r.key, code: w.code, label: w.title + ' · 세로 예고편' + (r.short ? ' 1분 미만 판' : '') + ' (' + r.file.dur + '초, ' + r.file.at + ' 넣음)', type: r.file.type, name: r.file.name, dur: r.file.dur, stale: false } : null;
   }
   const igChoices = () => { const x = igPick(); return x ? [x] : []; };
   // 캡션 기본값: 작품 소개, 무료 회차, 보는 곳, 출연자 계정, 해시태그.
@@ -139,7 +147,7 @@
   const igCaption = (code) => { const c = (cfg().igCaption || {})[code]; return c == null ? igCaptionDefault(code) : c; };
   async function igPublish() {
     const pick = igPick();
-    if (!pick) throw new Error('올릴 영상이 없습니다. 작품의 「공식 계정용 예고편」을 먼저 만들어 주세요');
+    if (!pick) throw new Error('올릴 영상이 없습니다. 위 소재 표에서 세로 예고편을 먼저 만들어 주세요');
     const blob = await window.Assets.raw.get(pick.key);
     if (!blob) throw new Error('영상 파일을 찾지 못했습니다 (이 브라우저에 넣은 파일만 올릴 수 있습니다)');
     const type = pick.type || blob.type || '';
@@ -174,8 +182,11 @@
     if (!works.length) return open + '<div class="empty">먼저 <a href="#/works">작품</a>을 골라 주세요.</div></div>';
     const w = igWork(), pick = igPick();
     const step = (n, title, body, done) => '<div class="igstep' + (done ? ' done' : '') + '"><h3><span class="num">' + n + '</span> ' + title + '</h3>' + body + '</div>';
+    const s1 = pick
+      ? '<p style="margin:0 0 6px"><strong>' + h(pick.name) + '</strong> <span class="muted small">' + h(pick.dur) + '초</span></p><div class="actions"><button data-act="previewAsset" data-key="' + h(pick.key) + '">미리보기</button></div>'
+      : '<p class="muted" style="margin:0">위 소재 표에서 이 작품의 세로 예고편을 먼저 만들어 주세요 (「로컬 폴더에서 가져오기」 → 「빈 칸 자동으로 만들기」).</p>';
     let s4;
-    if (!pick) s4 = '<p class="muted" style="margin:0">③까지 끝나면 여기서 올립니다.</p>';
+    if (!pick) s4 = '<p class="muted" style="margin:0">①의 영상이 있으면 여기서 올립니다.</p>';
     else if (!st.ig.on) {
       s4 = '<details class="cguide"' + (c.metaAppId ? '' : ' open') + '><summary>처음 한 번: 준비할 것</summary><ol>' +
         '<li>인스타그램 @' + h(IG_NAME) + ' 이 프로페셔널(비즈니스) 계정이고, 페이스북 페이지 「원드라마」에 연결돼 있어야 한다.</li>' +
@@ -185,14 +196,14 @@
         '<div class="actions" style="margin-top:8px"><button class="primary" data-act="cnIgLogin"' + (c.metaAppId ? '' : ' disabled') + busyAttr('ig') + '>메타로 로그인하고 게시 권한 허용</button> <span class="small muted">' + (c.metaAppId ? '메타 창에서 인스타그램 계정 @' + h(IG_NAME) + ' 과 연결된 페이지를 고르고 「콘텐츠 게시」를 허용합니다. 비밀번호는 메타 창에만 입력됩니다.' : '앱 ID를 넣으면 눌러집니다.') + '</span></div>';
     } else {
       s4 = '<p style="margin:0 0 8px">계정: <strong>@' + h(st.ig.username) + '</strong> ' + (st.ig.match ? '<span class="tag ok">원드라마 공식 계정 맞음</span>' : '<span class="tag bad">원드라마 공식 계정(@' + h(IG_NAME) + ')이 아님. 올릴 수 없습니다</span>') + ' <button class="link-btn" data-act="cnIgLogout">로그아웃</button></p>' +
-        '<p style="margin:0 0 8px">올릴 영상: <strong>' + h(pick.label) + '</strong>' + (pick.stale ? ' <span class="tag warn">②에서 바꾼 내용이 아직 반영되지 않은 영상입니다</span>' : '') + '</p>' +
+        '<p style="margin:0 0 8px">올릴 영상: <strong>' + h(pick.label) + '</strong>' + '</p>' +
         '<label class="mf"><span>캡션 (고쳐 써도 된다. 비우면 캡션 없이 올라간다) <button class="link-btn" data-act="cnIgCaptionReset" data-code="' + h(pick.code) + '">추천 문구로</button></span><textarea rows="9" style="width:100%" data-chg="cnIgCaption" data-code="' + h(pick.code) + '">' + h(igCaption(pick.code)) + '</textarea></label>' +
         '<div class="actions" style="margin-top:8px"><button class="primary" data-act="cnIgPublish"' + (st.ig.match ? '' : ' disabled') + busyAttr('ig') + '>릴스로 게시하기</button></div>' +
         '<p class="small muted" style="margin:6px 0 0">누르면 확인 창이 한 번 뜨고, 바로 공개 게시됩니다(예약·비공개 없음). 세로 9:16, 3초~15분, MP4·MOV만 올라갑니다. 출연자 계정을 캡션에 쓰기 전에 소속사 확인이 끝났는지 봅니다.</p>';
     }
     return open +
       '<div class="filters" style="margin-bottom:12px"><label class="field">작품<select data-chg="cnIgWork">' + works.map((x) => '<option value="' + h(x.code) + '"' + (x.code === w.code ? ' selected' : '') + '>' + h(x.title) + '</option>').join('') + '</select></label></div>' +
-      window.Maker.snsPanel(w.code) + step(4, '인스타그램에 올리기', s4, false) + history + logHtml('ig') + '</div>';
+      step(1, '올릴 영상', s1, !!pick) + step(2, '인스타그램에 올리기', s4, false) + history + logHtml('ig') + '</div>';
   }
 
   // =====================================================================
@@ -200,7 +211,7 @@
   // 올리는 일 자체는 유튜브 스튜디오에서 한다.
   // =====================================================================
   const YT_UPLOAD = 'https://studio.youtube.com/channel/' + P.youtubeChannelId + '/videos/upload?d=ud';
-  const ytWork = () => { const ws = S().works; return ws.find((w) => w.code === cfg().ytWork) || ws[0] || null; };
+  const ytWork = () => igWork();   // 매체 카드는 작품을 하나만 고른다
   const ytData = (w) => ({
     wd: (window.WORKS_DATA || []).find((x) => x.title === w.title && x.cp === w.cp) || {},
     meta: (window.WORKMETA || {})[w.title] || {},
@@ -237,12 +248,12 @@
     if (!works.length) return open + '<div class="empty">먼저 <a href="#/works">작품</a>을 골라 주세요.</div></div>';
     const w = ytWork(), { wd } = ytData(w), code = h(w.code);
     const step = (n, title, body) => '<div class="igstep"><h3><span class="num">' + n + '</span> ' + title + '</h3>' + body + '</div>';
-    const made = window.Maker.snsReady(w.code);
+    const made = madeTrailer(w.code);
     const posts = ytPosts();
     const mine = posts.filter((x) => x.title === w.title);
     const hold = /보류/.test(wd.status || '');
-    const s1 = '<p style="margin:0">' + (made ? '위 인스타그램 칸에서 만든 홍보 영상 <strong>' + h(made.file.name) + '</strong> (' + h(made.file.dur) + '초)을 쓰거나, ' : '') +
-      '작품 폴더의 <code>…_예고편_SNS_업로드용.mp4</code> 파일을 올린다. 세로 영상이고 3분 이하면 쇼츠로 분류된다.</p>' +
+    const s1 = '<p style="margin:0">' + (made ? '위 소재 표에서 만든 세로 예고편 <strong>' + h(made.file.name) + '</strong> (' + h(made.file.dur) + '초)을 쓴다. 작품 폴더에 <code>…_광고용_세로예고편.mp4</code>로도 저장돼 있다. ' : '위 소재 표에서 세로 예고편을 먼저 만들고, 작품 폴더의 <code>…_광고용_세로예고편.mp4</code> 파일을 올린다. ') +
+      '세로 영상이고 3분 이하면 쇼츠로 분류된다.</p>' +
       (hold ? '<p class="small" style="margin:6px 0 0"><span class="tag warn">공개 보류 작품</span> 콘텐츠 목록에 공개 보류로 적혀 있다. 서비스에 열렸는지 확인하고 올린다.</p>' : '');
     const s2 = '<label class="mf"><span>한 줄 문구 (제목 앞부분. 비우면 「작품명 예고편」) <button class="link-btn" data-act="cnYtDraftReset" data-code="' + code + '">추천 문구로</button></span>' +
         '<input type="text" id="ythook-' + code + '" maxlength="60" value="' + h(ytHook(w)) + '" data-inp="cnYtDraft" data-field="hook" data-code="' + code + '" placeholder="예: 250억 횡령 누명, 살 길은 계약결혼뿐"></label>' +
@@ -261,6 +272,111 @@
       '<div class="filters" style="margin-bottom:12px"><label class="field">작품<select data-chg="cnYtWork">' + works.map((x) => '<option value="' + h(x.code) + '"' + (x.code === w.code ? ' selected' : '') + '>' + h(x.title) + (ytPosts().some((y) => y.title === x.title) ? ' (올림)' : '') + '</option>').join('') + '</select></label></div>' +
       step(1, '올릴 파일', s1) + step(2, '제목과 설명', s2) + step(3, '유튜브 스튜디오에서 올리기', s3) + step(4, '올린 주소 적어 두기', s4) + history + '</div>';
   }
+
+  // =====================================================================
+  // 매체별 카드 (소재 준비 화면 아래): 인스타그램 · 페이스북 · 유튜브 · 구글 검색.
+  // 카드마다 「공식 계정에 올리기」와 「광고 등록」을 함께 둔다 (12/9 사용자 지시).
+  // 소재는 위 표에서 만든 세로 예고편 전체 길이 판(vtr)을 쓴다. 1분 미만 판(vtr60)은 인스타그램 스토리에만 쓴다.
+  // 「게시하기」는 문구를 복사하고 그 매체의 올리기 화면을 새 창으로 연다. 실제 게시·등록은 그 화면에서 사람이 누른다.
+  // =====================================================================
+  const MBS_REEL = 'https://business.facebook.com/latest/reels_composer';
+  const MBS_STORY = 'https://business.facebook.com/latest/story_composer';
+  function trailerFiles(code) {
+    const one = (id) => { const c = S().creatives[code + '_' + id] || {}; return c.file ? { key: code + '_' + id, file: c.file, saved: c.saved } : null; };
+    const full = one('vtr'), short = one('vtr60'), skip = window.Maker.shortSkip(code + '_vtr60');
+    return { full, short, skip, story: short || (skip ? full : null) };
+  }
+  function fileLine(label, x, missing) {
+    return '<p style="margin:0 0 6px"><span class="tag">' + h(label) + '</span> ' + (x
+      ? '<strong>' + h(x.saved ? x.saved.name : x.file.name) + '</strong> <span class="muted small">' + h(x.file.dur) + '초' + (x.saved ? ' · 작품 폴더에 저장됨' : ' · 이 브라우저에만 있음') + '</span> <button class="link-btn" data-act="previewAsset" data-key="' + h(x.key) + '">미리보기</button> <button class="link-btn" data-act="downloadAsset" data-key="' + h(x.key) + '">내려받기</button>'
+      : '<span class="muted">' + missing + '</span>') + '</p>';
+  }
+  const sect = (title, body) => '<div class="igstep"><h3>' + title + '</h3>' + body + '</div>';
+  const openBtn = (label, url, text, msg, primary) => '<button class="' + (primary ? 'primary' : '') + '" data-act="cnOpenPost" data-url="' + h(url) + '" data-text="' + h(text || '') + '" data-msg="' + h(msg || '') + '">' + label + ' ↗</button>';
+  const copyBtn = (label, text) => '<button class="sm" data-act="cnCopy" data-text="' + h(text) + '">' + label + '</button>';
+  // 광고 등록 칸: 광고 이름(= utm content), 도착 주소, 꼬리표, 광고 관리자 열기.
+  function adSect(mediaId, w, ids, note) {
+    const m = Calc.media(mediaId);
+    const rows = ids.map(([id, where]) => { const l = Calc.linkRow(m, w, w.code + '_' + id, ''); return '<tr><td>' + h(where) + '</td><td><code>' + h(l.content) + '</code> ' + copyBtn('이름 복사', l.content) + '</td><td class="linkcell mono" title="' + h(l.suffix) + '">' + h(l.suffix) + '</td><td>' + copyBtn('꼬리표 복사', l.suffix) + '</td></tr>'; }).join('');
+    return sect('광고 등록',
+      '<p class="small muted" style="margin:0 0 8px">' + note + '</p>' +
+      '<p style="margin:0 0 8px">도착 주소: ' + (w.url ? '<code>' + h(w.url) + '</code> ' + copyBtn('주소 복사', w.url) : '<span class="tag warn">랜딩 주소 없음</span> <a href="#/works">작품 화면에서 넣기</a>') + '</p>' +
+      '<div class="tablewrap"><table><thead><tr><th>지면</th><th>광고 이름</th><th>꼬리표 (utm)</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' +
+      '<div class="actions" style="margin-top:10px">' + openBtn('광고 등록하기', m.ad.url, '', '', true) + ' <a href="#/register">등록 표 보기</a></div>');
+  }
+  function channelCards() {
+    const works = S().works;
+    if (!works.length) return '<div class="card" id="channels"><h2>매체별 게시와 광고</h2><div class="empty">먼저 <a href="#/works">작품</a>을 골라 주세요.</div></div>';
+    const w = igWork(), code = h(w.code), tf = trailerFiles(w.code), { wd } = ytData(w);
+    const need = '위 표에서 세로 예고편을 먼저 만들어 주세요.';
+    const head = '<div class="card" id="channels"><h2>매체별 게시와 광고</h2>' +
+      '<p class="small muted" style="margin:0 0 10px">소재는 위에서 만든 세로 예고편 전체 길이 판을 씁니다. 1분 미만 판은 인스타그램 스토리에만 씁니다. 「게시하기」는 문구를 복사하고 그 매체의 올리기 화면을 엽니다. 파일은 작품 폴더에 저장된 것을 고르면 됩니다.</p>' +
+      '<div class="filters"><label class="field">작품<select data-chg="cnIgWork">' + works.map((x) => '<option value="' + h(x.code) + '"' + (x.code === w.code ? ' selected' : '') + '>' + h(x.title) + '</option>').join('') + '</select></label></div>' +
+      (/보류/.test(wd.status || '') ? '<p class="small" style="margin:8px 0 0"><span class="tag warn">공개 보류 작품</span> 서비스에 열렸는지 확인하고 올립니다.</p>' : '') + '</div>';
+
+    // ---- 인스타그램 ----
+    const cap = igCaption(w.code);
+    const igApi = st.ig.on
+      ? '<p style="margin:8px 0 0">연결된 계정: <strong>@' + h(st.ig.username) + '</strong> ' + (st.ig.match ? '<span class="tag ok">원드라마 공식 계정 맞음</span>' : '<span class="tag bad">원드라마 공식 계정(@' + h(IG_NAME) + ')이 아님</span>') + ' <button class="primary" data-act="cnIgPublish"' + (st.ig.match && tf.full ? '' : ' disabled') + busyAttr('ig') + '>릴스로 바로 게시하기</button> <button class="link-btn" data-act="cnIgLogout">로그아웃</button></p>'
+      : '<details class="cguide" style="margin-top:8px"><summary>이 화면에서 바로 게시하려면 (메타 앱 연결, 선택)</summary><ol><li>인스타그램 @' + h(IG_NAME) + ' 이 프로페셔널 계정이고 페이스북 페이지 「원드라마」에 연결돼 있어야 한다.</li><li>메타 앱의 「사용 사례」에 인스타그램 콘텐츠 관리를 추가한다.</li></ol>' +
+        '<div class="filters"><label class="field">메타 앱 ID<input type="text" inputmode="numeric" style="width:200px" value="' + h(cfg().metaAppId || '') + '" data-chg="cnSet" data-key="metaAppId" placeholder="숫자 15~16자리"></label> <button data-act="cnIgLogin"' + (cfg().metaAppId ? '' : ' disabled') + busyAttr('ig') + '>메타로 로그인하고 게시 권한 허용</button></div></details>';
+    const posts = cfg().igPosts || [];
+    const ig = '<div class="card" id="igpost"><h2>인스타그램 <span class="muted" style="font-weight:400;font-size:14px">@' + h(IG_NAME) + '</span></h2>' +
+      sect('소재', fileLine('릴스·피드', tf.full, need) + fileLine('스토리', tf.story, tf.full ? '1분 미만 판이 아직 없습니다. 위 표에서 만들어 주세요.' : need) +
+        (tf.skip && tf.full ? '<p class="small muted" style="margin:0">예고편이 이미 1분 미만이라 스토리에도 전체 길이 판을 씁니다.</p>' : '')) +
+      sect('공식 계정에 올리기',
+        '<label class="mf"><span>캡션 (고쳐 써도 된다) <button class="link-btn" data-act="cnIgCaptionReset" data-code="' + code + '">추천 문구로</button></span><textarea rows="8" style="width:100%" data-chg="cnIgCaption" data-code="' + code + '">' + h(cap) + '</textarea></label>' +
+        '<div class="actions" style="margin-top:8px">' + openBtn('릴스 게시하기', MBS_REEL, cap, '캡션을 복사했습니다. 메타 비즈니스 스위트에서 전체 길이 판 파일을 올리고 붙여 넣으세요', true) + ' ' + openBtn('스토리 게시하기', MBS_STORY, '', '메타 비즈니스 스위트에서 1분 미만 판 파일을 올리세요') + ' ' + copyBtn('캡션 복사', cap) + '</div>' +
+        '<p class="small muted" style="margin:6px 0 0">릴스에는 전체 길이 판, 스토리에는 1분 미만 판을 올립니다. 출연자 계정을 캡션에 쓰기 전에 소속사 확인이 끝났는지 봅니다.</p>' + igApi +
+        (posts.length ? '<details class="cguide" style="margin-top:8px"><summary>이 화면에서 올린 기록 ' + posts.length + '건</summary><ul class="small" style="margin:6px 0 0;padding-left:18px">' + posts.map((x) => '<li>' + h(x.at) + ' · ' + h(x.label) + (x.link ? ' · <a href="' + h(x.link) + '" target="_blank" rel="noopener noreferrer">게시물 보기 ↗</a>' : '') + '</li>').join('') + '</ul></details>' : '') + logHtml('ig')) +
+      adSect('meta', w, [['vtr', '릴스·피드 (전체 길이 판)'], ['vtr60', '스토리 (1분 미만 판)']], '메타 광고 관리자에서 인스타그램 지면 광고 세트에 등록합니다. 광고 이름을 아래 이름과 똑같이 두면 리포트와 GA4를 맞춰 보기 쉽습니다.') + '</div>';
+
+    // ---- 페이스북 ----
+    const fbCap = cap.split('\n').filter((l) => !/^(@[A-Za-z0-9._]+\s*)+$/.test(l.trim())).join('\n').replace(/\n{3,}/g, '\n\n').replace('프로필 링크에서 볼 수 있어요.', w.url ? '보러 가기: ' + w.url : '원스토어 「숏드라마」 탭에서 볼 수 있어요.');
+    const fbMine = (P.sns.facebookPosted || []).filter((x) => x.title.indexOf(w.title) === 0);
+    const fb = '<div class="card" id="fbpost"><h2>페이스북 <span class="muted" style="font-weight:400;font-size:14px">페이지 「원드라마」</span></h2>' +
+      sect('소재', fileLine('릴스', tf.full, need)) +
+      sect('공식 계정에 올리기',
+        '<label class="mf"><span>설명 문구 (인스타그램 캡션에서 계정 태그를 뺀 것)</span><textarea rows="7" style="width:100%" readonly>' + h(fbCap) + '</textarea></label>' +
+        '<div class="actions" style="margin-top:8px">' + openBtn('릴스 게시하기', MBS_REEL, fbCap, '설명 문구를 복사했습니다. 메타 비즈니스 스위트에서 전체 길이 판 파일을 올리고 붙여 넣으세요', true) + ' ' + copyBtn('문구 복사', fbCap) + '</div>' +
+        '<p class="small muted" style="margin:6px 0 0">재생 목록은 「원드라마 예고편」, 썸네일은 영상 끝의 포스터 화면을 고릅니다. 리믹스는 허용하지 않습니다.</p>' +
+        (fbMine.length ? '<p class="small" style="margin:6px 0 0"><span class="tag ok">올린 기록 있음</span> ' + fbMine.map((x) => h((x.at || '') + ' ' + x.title)).join(' · ') + '</p>' : '')) +
+      adSect('meta', w, [['vtr', '릴스 (전체 길이 판)']], '메타 광고 관리자에서 페이스북 지면 광고 세트에 등록합니다.') + '</div>';
+
+    // ---- 유튜브 ----
+    const ytAll = ytPosts(), ytMine = ytAll.filter((x) => x.title.indexOf(w.title) === 0);
+    const yt = '<div class="card" id="ytpost"><h2>유튜브 <span class="muted" style="font-weight:400;font-size:14px">채널 「원드라마」 · 쇼츠</span></h2>' +
+      sect('소재', fileLine('쇼츠', tf.full, need) + '<p class="small muted" style="margin:0">세로 영상이고 3분 이하면 쇼츠로 분류됩니다.</p>') +
+      sect('공식 계정에 올리기',
+        '<label class="mf"><span>한 줄 문구 (제목 앞부분. 비우면 「작품명 예고편」) <button class="link-btn" data-act="cnYtDraftReset" data-code="' + code + '">추천 문구로</button></span>' +
+        '<input type="text" id="ythook-' + code + '" maxlength="60" value="' + h(ytHook(w)) + '" data-inp="cnYtDraft" data-field="hook" data-code="' + code + '" placeholder="예: 250억 횡령 누명, 살 길은 계약결혼뿐"></label>' +
+        '<p style="margin:0 0 8px">제목: <strong>' + h(ytTitle(w)) + '</strong> <button class="sm" data-act="cnYtCopy" data-kind="title" data-code="' + code + '">제목 복사</button></p>' +
+        '<label class="mf"><span>설명 (줄거리 두세 줄, 무료 회차, 해시태그. 고쳐 써도 된다)</span><textarea rows="7" style="width:100%" data-chg="cnYtDraft" data-field="desc" data-code="' + code + '">' + h(ytDesc(w)) + '</textarea></label>' +
+        '<div class="actions" style="margin-top:8px">' + openBtn('게시하기', YT_UPLOAD, ytTitle(w), '제목을 복사했습니다. 유튜브 스튜디오에서 전체 길이 판 파일을 올리고 붙여 넣으세요', true) + ' <button class="sm" data-act="cnYtCopy" data-kind="desc" data-code="' + code + '">설명 복사</button></div>' +
+        '<p class="small muted" style="margin:6px 0 0">썸네일은 올릴 때 넣습니다(게시한 뒤에는 쇼츠 썸네일을 올릴 수 없음). 시청자층은 「아동용 아님」, 공개 상태는 「공개」.</p>' +
+        '<form class="filters" style="margin-top:8px" data-submit="cnYtPostAdd" data-code="' + code + '"><input name="link" type="url" required pattern="https://(www\\.)?(youtube\\.com|youtu\\.be)/.+" placeholder="올린 영상 주소 (https://youtube.com/shorts/…)" style="flex:1 1 320px" aria-label="올린 영상 주소"><button>올린 기록 남기기</button></form>' +
+        (ytMine.length ? '<ul class="small" style="margin:8px 0 0;padding-left:18px">' + ytMine.map((x) => '<li>' + h(x.at) + ' · <a href="' + h(x.link) + '" target="_blank" rel="noopener noreferrer">' + h(x.link) + ' ↗</a></li>').join('') + '</ul>' : '<p class="small muted" style="margin:8px 0 0">이 작품은 아직 올린 기록이 없습니다.</p>')) +
+      adSect('youtube', w, [['vtr', '쇼츠·인피드 (전체 길이 판)']], '구글 광고의 유튜브 캠페인에 등록합니다. 광고에 쓰는 영상은 먼저 채널에 올라가 있어야 하므로, 위에서 게시한 영상의 주소를 광고에 넣습니다.') + '</div>';
+
+    // ---- 구글 검색 ----
+    const gm = Calc.media('gsearch');
+    const groups = window.Register.searchGroups(gm, window.Register.phaseId()).filter((g) => !g.work || g.work.code === w.code);
+    const gs = '<div class="card" id="gsearch"><h2>구글 검색 <span class="muted" style="font-weight:400;font-size:14px">검색 광고 · 영상 소재 없음</span></h2>' +
+      sect('광고 등록',
+        '<p class="small muted" style="margin:0 0 8px">검색 광고는 영상을 쓰지 않고 키워드와 광고 문구로 등록합니다. 문구와 키워드는 <a href="#/register">등록 표</a>에서 고칩니다. 광고 문구에 「~」는 쓰지 않습니다.</p>' +
+        '<div class="tablewrap"><table><thead><tr><th>광고그룹</th><th>키워드</th><th>제목</th><th>설명</th><th>꼬리표 (utm)</th><th></th></tr></thead><tbody>' +
+        groups.map((g) => '<tr><td>' + h(g.label) + '</td><td class="small" style="white-space:normal;min-width:160px">' + (g.keywords.length ? h(g.keywords.join(', ')) : '<span class="tag warn">없음</span>') + '</td><td>' + h(g.headline) + '</td><td class="small" style="white-space:normal;min-width:200px">' + h(g.desc) + '</td><td class="linkcell mono" title="' + h(g.suffix) + '">' + h(g.suffix) + '</td><td style="white-space:nowrap">' + copyBtn('키워드 복사', g.keywords.join('\n')) + ' ' + copyBtn('꼬리표 복사', g.suffix) + '</td></tr>').join('') +
+        '</tbody></table></div>' +
+        '<div class="actions" style="margin-top:10px">' + openBtn('광고 등록하기', gm.ad.url, '', '', true) + ' <a href="#/register">등록 표 보기</a></div>') + '</div>';
+
+    return head + ig + fb + yt + gs;
+  }
+  Actions.cnCopy = (el) => { window.UI.copy(el.dataset.text || '', '복사했습니다'); return false; };
+  Actions.cnOpenPost = (el) => {
+    if (el.dataset.text) window.UI.copy(el.dataset.text, el.dataset.msg || '복사했습니다'); else if (el.dataset.msg) toast(el.dataset.msg);
+    window.open(el.dataset.url, '_blank', 'noopener');
+    return false;
+  };
 
   const POS = {
     reels: { publisher_platforms: ['facebook', 'instagram'], facebook_positions: ['facebook_reels', 'story'], instagram_positions: ['reels', 'story'] },
@@ -532,5 +648,5 @@
     return job('yt', ytUpload);
   };
 
-  window.Connect = { panel, igPanel, ytPostPanel, st, _test: { ytTitle, ytDescDefault, ytHookDefault, metaUpload, metaCreate, ytUpload, metaAfterLogin, igAfterLogin, igPublish, igChoices, igCaptionDefault } };
+  window.Connect = { panel, channelCards, igPanel, ytPostPanel, st, _test: { ytTitle, ytDescDefault, ytHookDefault, metaUpload, metaCreate, ytUpload, metaAfterLogin, igAfterLogin, igPublish, igChoices, igCaptionDefault } };
 })();

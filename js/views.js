@@ -402,19 +402,19 @@
   // ---------- 5. 소재 ----------
   Views.creatives = function () {
     const works = S().works;
-    if (!works.length) return head('소재', '작품 1편당 8종') + '<div class="card empty">먼저 <a href="#/works">작품</a>을 골라 주세요.</div>';
+    if (!works.length) return head('소재', '작품 1편당 세로 예고편 2종 (전체 길이, 1분 미만)') + '<div class="card empty">먼저 <a href="#/works">작품</a>을 골라 주세요.</div>';
     const all = works.flatMap((w) => Calc.creativeIds(w.code).map((id) => (S().creatives[w.code + '_' + id] || {}).status || P.creativeStatuses[0]));
     const counts = P.creativeStatuses.map((st) => [st, all.filter((x) => x === st).length]);
     const stCls = { '요청 전': '', '제작 중': 'warn', '검수 중': 'warn', '집행 중': 'ok', '꺼짐': 'bad' };
 
     const as = window.Assets.summary();
     return head('소재', '작품 ' + works.length + '편 · 소재 ' + all.length + '종 · 담당 마스. 매주 효율이 낮은 2종을 빼고 새 2종을 넣는다.') +
-      '<div class="notice info">소재가 오면 작품 칸으로 끌어다 놓으세요. 길이·비율·크기를 자동으로 검사하고 상태를 「검수 중」으로 바꿉니다. 올린 파일 ' + as.n + '개 · ' + as.text + (as.bad ? ' · <strong>규격 확인 ' + as.bad + '개</strong>' : '') + '. 소재가 없으면 원본 영상(1화·예고편)을 넣고 「빈 칸 자동으로 만들기」를 누르세요. 원드라마 홍보영상 형식(위쪽 제목·로고, 끝 화면 문구)으로 잘라 넣습니다. 넣은 파일은 ▶로 재생하고 「수정」으로 고칩니다. 파일은 이 브라우저에만 보관됩니다.</div>' +
+      '<div class="notice info">소재는 작품마다 세로 예고편 2개(전체 길이 판, 1분 미만 판)입니다. 작품의 예고편에 한글·영어 자막, 오른쪽 위 로고, 끝 화면을 붙여 만듭니다. 「로컬 폴더에서 가져오기」를 누르면 내 컴퓨터의 광고_드라마목록에서 예고편·자막·포스터를 가져옵니다. 올린 파일 ' + as.n + '개 · ' + as.text + (as.bad ? ' · <strong>규격 확인 ' + as.bad + '개</strong>' : '') + '. 가져온 뒤 「빈 칸 자동으로 만들기」를 누르면 예고편 길이만큼 걸려 만들어지고, 작품 폴더에 「…_광고용_세로예고편.mp4」「…_광고용_세로예고편_1분.mp4」로 바로 저장됩니다(사이트를 tools/serve.py 로 열었을 때). 만든 파일은 ▶로 재생하고, 자막이나 포스터를 바꿨으면 「다시 만들기」를 누릅니다. 파일은 이 브라우저에만 보관됩니다.</div>' +
       '<div class="grid" style="grid-template-columns:repeat(' + counts.length + ',minmax(0,1fr))">' + counts.map((c) => '<div class="card stat"><div class="label">' + h(c[0]) + '</div><div class="value">' + c[1] + '</div></div>').join('') + '</div>' +
       works.map((w) => {
         const ids = Calc.creativeIds(w.code);
         return '<div class="card" data-dropwork="' + h(w.code) + '"><h2><code>' + h(w.code) + '</code> ' + h(w.title) + '</h2>' +
-          '<p class="dropzone">이 작품의 소재 파일을 여기로 한꺼번에 끌어다 놓으세요. 파일 이름에 소재 번호(예: v15a)가 있으면 그 칸에, 없으면 길이·비율이 맞는 빈 칸에 넣습니다. 「작품 폴더 고르기」로 작품 폴더를 고르면 예고편·자막·포스터를 알아서 골라내고, 거기서 잘라 만듭니다. 특정 칸에 넣으려면 그 줄 위에 놓습니다.</p>' +
+          '<p class="dropzone">이미 만든 세로 예고편 파일이 있으면 여기로 끌어다 놓으세요. 없으면 아래에서 예고편을 가져와 만듭니다.</p>' +
           window.Maker.sourceRow(w.code) +
           '<div class="tablewrap"><table><thead><tr><th>번호</th><th>종류</th><th>비율·크기</th><th>쓰는 곳</th><th>파일</th><th>내용</th><th>상태</th><th>검수</th><th>메모</th><th></th></tr></thead><tbody>' +
           ids.map((id) => {
@@ -432,9 +432,9 @@
               '<td>' + (t ? '' : '<button class="ghost sm" data-act="delCreative" data-code="' + h(w.code) + '" data-id="' + h(id) + '">✕</button>') + '</td></tr>' +
               (open ? '<tr><td></td><td colspan="9">' + P.qcItems.map((q, i) => '<label class="check"><input type="checkbox" data-chg="setQc" data-key="' + h(key) + '" data-i="' + i + '"' + (qc[i] ? ' checked' : '') + '><span class="t">' + h(q) + '</span></label>').join('') + '</td></tr>' : '');
           }).join('') + '</tbody></table></div>' +
-          '<form class="filters" style="margin:12px 0 0" data-submit="addCreative" data-code="' + h(w.code) + '"><input name="id" placeholder="새 소재 번호 (예: v15c, im03, bn02)" pattern="(v|im|bn)[a-z0-9]{1,6}" style="flex:0 1 280px" aria-label="새 소재 번호"><button>소재 추가</button><span class="small muted">v=영상, im=이미지, bn=배너</span></form></div>';
+          '</div>';
       }).join('') +
-      (window.Connect ? window.Connect.igPanel() + window.Connect.ytPostPanel() : '') +
+      (window.Connect ? window.Connect.channelCards() : '') +
       '<div class="card"><h2>검수 기준</h2>' + P.qcItems.map((q) => '<div class="check"><span class="t">' + h(q) + '</span></div>').join('') + '<p class="small muted" style="margin-top:8px">NAS 원본은 옮기거나 지우지 않고 복사해서 작업한다. 예고편은 「04. 예고편」, 포스터는 「03. 포스터」 폴더.</p></div>';
   };
   Actions.setCreative = (el) => Store.update((s) => {
@@ -475,7 +475,7 @@
       (!works.length ? '<div class="notice warn">작품을 고르면 작품별 링크가 만들어집니다. <a href="#/works">작품 고르기</a></div>' : '') +
       '<div class="card"><h2>규칙</h2><dl class="kv">' +
         '<dt>campaign</dt><dd><code>' + P.campaign + '</code> 하나로 둔다. 시기가 바뀌어도 그대로 두고 소재로 나눠 본다.</dd>' +
-        '<dt>content</dt><dd>영상·이미지·배너는 <code>작품코드_소재번호</code> (예: <code>작품ID_v15a</code>). 작품코드는 원드라마 작품 ID를 소문자로 쓴다. 화면에는 끝 4글자만 보인다. 검색은 키워드 묶음 (<code>brand</code>, <code>genre</code>, <code>w01_title</code>).</dd>' +
+        '<dt>content</dt><dd>영상·이미지·배너는 <code>작품코드_소재번호</code> (예: <code>작품ID_vtr</code>). 작품코드는 원드라마 작품 ID를 소문자로 쓴다. 화면에는 끝 4글자만 보인다. 검색은 키워드 묶음 (<code>brand</code>, <code>genre</code>, <code>w01_title</code>).</dd>' +
         '<dt>유튜브 medium</dt><dd><select data-chg="setYtMedium" aria-label="유튜브 medium">' + opt('paid_video', 'paid_video (메타와 분리, 기본)', Calc.ytMedium()) + opt('paid_social', 'paid_social (메타와 합쳐 보기)', Calc.ytMedium()) + '</select> ' +
           (sameMedium ? '<span class="small muted">위키 표의 값. 메타와 같아 GA4에서는 source로만 나뉜다.</span>' : '<span class="tag warn">위키 표에 없는 값. 쓰기 전에 표에 추가하고 GA4 담당에게 알린다.</span>') + '</dd>' +
         '<dt>위키에 없는 값</dt><dd>medium <code>paid_search</code>, <code>display</code>와 source <code>naver</code>는 위키 표에 없다 (11/24 확인). 표에 한 줄 더하고 GA4 담당(윤현정 님)께 알린 뒤 쓴다.</dd>' +
@@ -565,7 +565,7 @@
         '<button class="primary">기록 추가</button></div></form>' +
         '<div class="actions" style="margin-top:12px"><span class="small muted">숫자 가져올 곳</span>' + ext(Calc.adUrl(m), m.name + ' · ' + m.ad.name, 'sm') + ext(Calc.toolUrl(P.tools[0]), 'GA4', 'sm') + '</div>' +
         '<details style="margin-top:12px"><summary class="small muted" style="cursor:pointer">여러 줄 한꺼번에 붙여 넣기 (CSV)</summary><p class="small muted" style="margin-top:8px">한 줄에 <code>날짜,매체,작품코드,소재,집행액,노출,클릭,첫재생,3화시청,결제</code> 순서. 매체는 meta, youtube, naver, gsearch, gdn. 엑셀에서 복사한 탭 구분도 된다.</p>' +
-        '<form data-submit="importCsv"><textarea name="csv" rows="4" style="width:100%" placeholder="2026-12-01,meta,작품코드,v15a,22000,5200,140,96,31,2" aria-label="CSV 붙여 넣기"></textarea><div style="margin-top:6px"><button>붙여 넣은 줄 추가</button></div></form></details></div>' +
+        '<form data-submit="importCsv"><textarea name="csv" rows="4" style="width:100%" placeholder="2026-12-01,meta,작품코드,vtr,22000,5200,140,96,31,2" aria-label="CSV 붙여 넣기"></textarea><div style="margin-top:6px"><button>붙여 넣은 줄 추가</button></div></form></details></div>' +
       '<div class="card"><div class="filters">' +
         '<div class="seg" role="tablist" aria-label="집계 기준">' + tabs.map((t) => '<button role="tab" aria-selected="' + (r.tab === t[0]) + '" class="' + (r.tab === t[0] ? 'on' : '') + '" data-act="reportTab" data-tab="' + t[0] + '">' + t[1] + '</button>').join('') + '</div>' +
         '<span style="flex:1"></span>' +
@@ -762,7 +762,7 @@
         });
       });
     }
-    const tagBy = { v06: '예고편', v15a: '갈등·반전', v15b: '설렘·로맨스', v30a: '예고편', v60a: '예고편', im01: '배우 중심', im02: '명대사' };
+    const tagBy = { vtr: '예고편' };
     const creatives = {};
     works.forEach((w) => Object.keys(tagBy).forEach((id) => { creatives[w.code + '_' + id] = { tag: tagBy[id], status: '집행 중' }; }));
     Store.replace({ v: 1, checks: { p01: true, p03: true }, customChecks: [], works, creatives, extraCreatives: {}, reports, settings: { ytMedium: 'paid_video', ytMediumSet: true, daily: {}, accounts: Calc.accounts() } });

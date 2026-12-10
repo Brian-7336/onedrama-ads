@@ -51,12 +51,12 @@
 
   // 소재 번호와 규격 글자에서 기대값을 뽑는다. 예: v15a → 영상 15초, '9:16' → 비율 0.5625.
   function expected(id, spec) {
-    const m = /^v(\d+)/.exec(id);
+    const m = /^v(\d+)?/.exec(id);   // vtr처럼 길이가 정해지지 않은 영상도 있다
     const ratios = [];
     const sizes = [];
     String(spec || '').replace(/(\d+)\s*[×x]\s*(\d+)/g, (_, w, hh) => { sizes.push([+w, +hh]); return ''; })
       .replace(/(\d+)\s*:\s*(\d+)/g, (_, a, b) => { ratios.push([+a, +b]); return ''; });
-    return { kind: m ? 'video' : 'image', dur: m ? +m[1] : null, ratios, sizes };
+    return { kind: m ? 'video' : 'image', dur: m && m[1] ? +m[1] : null, ratios, sizes };
   }
   // 규격 검사. 문제를 글자 목록으로 돌려준다 (비어 있으면 통과).
   function check(id, spec, meta) {
@@ -95,12 +95,16 @@
     const f = (Store.state.creatives[key] || {}).file;
     const input = '<input type="file" accept="video/*,image/*" data-chg="uploadAsset" data-key="' + h(key) + '" hidden>';
     const mk = '<button class="' + (f ? 'link-btn' : 'sm') + '" data-act="makerOpen" data-key="' + h(key) + '" title="원본 영상을 원드라마 형식으로 잘라 넣습니다">' + (f ? '수정' : '만들기') + '</button>';
+    const whole = /^vtr/.test(key.split('_')[1]);   // 통째로 만드는 예고편은 자르는 편집기가 없다. 「다시 만들기」로 고친다
+    if (!f && window.Maker.shortSkip(key)) return '<span class="muted small">예고편이 이미 1분 미만이라 전체 길이 판 하나면 됩니다</span>';
+    const sv = (Store.state.creatives[key] || {}).saved;
     if (!f) return '<label class="btn sm upload">파일 올리기 · 끌어다 놓기' + input + '</label> ' + mk;
     const info = f.w + '×' + f.h + (f.dur != null ? ' · ' + f.dur + '초' : '') + ' · ' + mb(f.size);
     return '<div class="asset"><button class="link-btn asset-name" data-act="previewAsset" data-key="' + h(key) + '" title="' + h(f.name) + ' 재생·미리 보기">▶ ' + h(f.name) + '</button>' + (f.made ? '<span class="tag accent" title="이 사이트에서 원드라마 형식으로 만든 파일">자동 제작</span>' : '') +
       '<span class="small muted">' + info + '</span>' +
+      (sv ? '<span class="tag ok" title="' + h(sv.dir + sv.name) + '">작품 폴더에 저장됨</span><span class="small muted">' + h(sv.name) + '</span>' : '') +
       (f.problems && f.problems.length ? '<span class="tag bad" title="' + h(f.problems.join(' / ')) + '">규격 확인: ' + h(f.problems[0]) + '</span>' : '<span class="tag ok">규격 맞음</span>') +
-      '<span class="asset-act">' + mk + (f.made && (Store.state.creatives[key] || {}).edit ? ' <button class="link-btn" data-act="makerRedo" data-key="' + h(key) + '" title="지금의 원본·자막·포스터로 이 소재만 다시 만듭니다">다시 만들기</button>' : '') + ' <button class="link-btn" data-act="downloadAsset" data-key="' + h(key) + '">내려받기</button> <label class="link-btn">바꾸기' + input + '</label> <button class="link-btn" data-act="delAsset" data-key="' + h(key) + '">지우기</button></span></div>';
+      '<span class="asset-act">' + (whole ? '' : mk) + (f.made && (Store.state.creatives[key] || {}).edit ? ' <button class="link-btn" data-act="makerRedo" data-key="' + h(key) + '" title="지금의 원본·자막·포스터로 이 소재만 다시 만듭니다">다시 만들기</button>' : '') + ' <button class="link-btn" data-act="downloadAsset" data-key="' + h(key) + '">내려받기</button> <label class="link-btn">바꾸기' + input + '</label> <button class="link-btn" data-act="delAsset" data-key="' + h(key) + '">지우기</button></span></div>';
   }
   function summary() {
     const fs = Object.values(Store.state.creatives).map((c) => c.file).filter(Boolean);

@@ -64,7 +64,7 @@
     const t = contentTags(p);
     const a = t[0];
     const b = t[1] || '갈등·반전';
-    return { v06: a, v15a: a, v15b: b, v30a: p.trailer ? '예고편' : b, v60a: p.trailer ? '예고편' : a, im01: a, im02: '명대사', bn01: a };
+    return { vtr: p.trailer ? '예고편' : a, vtr60: p.trailer ? '예고편' : a, v06: a, v15a: a, v15b: b, v30a: p.trailer ? '예고편' : b, v60a: p.trailer ? '예고편' : a, im01: a, im02: '명대사', bn01: a };
   }
   // 비어 있는 소재의 「내용」을 추천대로 채운다. 이미 정한 것은 건드리지 않는다. 채운 수를 돌려준다.
   function fillTags(s, w) {
