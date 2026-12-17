@@ -607,14 +607,24 @@
       const fade = e0 > 0 ? 1 - clamp((t - (total - e0)) / 0.4, 0, 1) : 1;   // 끝 화면이 뜨면 자막은 사라진다
       if (cue && cue[2] && fade > 0) {
         ctx.globalAlpha = fade;
-        ctx.textAlign = 'center'; ctx.font = '800 ' + Math.round(46 * U) + 'px ' + FORM.sans;
-        ctx.lineWidth = 6 * U; ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineJoin = 'round';
-        const ls = wrap(ctx, cue[2], W - 120 * U, 2);
-        const y0 = H - (tall ? 300 : 110) * U;
-        ls.forEach((l, i) => { const yy = y0 + i * 60 * U; ctx.strokeText(l, W / 2, yy); ctx.fillText(l, W / 2, yy); });
+        // 세로 영상은 글자를 크게, 화면 가운데보다 조금 아래(위에서 63%쯤)에 둔다.
+        // 기준: 사용자가 12/15에 짚은 쇼츠(재벌가 액막이 신부 미리보기)의 자막. 한글은 화면 폭의 7%쯤, 영어는 그 아래 4.6%쯤.
+        // 줄이 길어 두 줄에 안 들어가면 들어갈 때까지 글자를 줄인다.
+        ctx.textAlign = 'center'; ctx.lineJoin = 'round'; ctx.strokeStyle = 'rgba(0,0,0,.7)';
+        const fit = (text, weight, size, min, maxW) => {
+          let s = size;
+          for (;;) { ctx.font = weight + ' ' + Math.round(s * U) + 'px ' + FORM.sans; if (s <= min || wrap(ctx, text, maxW, 9).length <= 2) break; s -= 4; }
+          return { s, ls: wrap(ctx, text, maxW, 2) };
+        };
+        const ko = fit(cue[2], '800', tall ? 76 : 46, tall ? 52 : 40, W - 110 * U);
+        const kg = ko.s * 1.26;   // 한글 줄 간격
+        ctx.lineWidth = Math.max(6, ko.s * 0.11) * U;
+        const y0 = tall ? H * 0.635 : H - 110 * U;
+        ko.ls.forEach((l, i) => { const yy = y0 + i * kg * U; ctx.strokeText(l, W / 2, yy); ctx.fillText(l, W / 2, yy); });
         if (cue[3]) {   // 영어 줄: 한글 아래에 작게
-          ctx.font = '600 ' + Math.round(32 * U) + 'px ' + FORM.sans; ctx.lineWidth = 5 * U;
-          wrap(ctx, cue[3], W - 140 * U, 2).forEach((l, i) => { const yy = y0 + (ls.length - 1) * 60 * U + 54 * U + i * 40 * U; ctx.strokeText(l, W / 2, yy); ctx.fillText(l, W / 2, yy); });
+          const en = fit(cue[3], '700', tall ? 50 : 32, tall ? 36 : 28, W - 130 * U);
+          ctx.lineWidth = Math.max(5, en.s * 0.11) * U;
+          en.ls.forEach((l, i) => { const yy = y0 + ((ko.ls.length - 1) * kg + en.s * 1.5 + i * en.s * 1.22) * U; ctx.strokeText(l, W / 2, yy); ctx.fillText(l, W / 2, yy); });
         }
         ctx.globalAlpha = 1;
       }
@@ -697,6 +707,132 @@
 
   // ---------- 만들기 ----------
   // 편집 내용대로 영상(또는 이미지)을 만들어 파일로 돌려준다. ctl.stop을 켜면 멈춘다.
+  // 끝 화면 효과음(약 3.2초). 내 컴퓨터의 광고_드라마목록/_endcard_sfx.wav 에 있을 때만 넣는다 (깃에는 올리지 않는 파일). 없으면 소리 없이 만든다.
+  let sfxBytes;
+  async function endSfx(ac) {
+    if (!IS_LOCAL) return null;
+    try {
+      if (sfxBytes === undefined) { const res = await fetch(LOCAL_ROOT + '_endcard_sfx.wav'); sfxBytes = res.ok ? await res.arrayBuffer() : null; }
+      return sfxBytes ? await ac.decodeAudioData(sfxBytes.slice(0)) : null;
+    } catch (e) { return null; }
+  }
+  // ---------- 녹화한 mp4를 넘겨 볼 수 있게 다시 싸기 ----------
+  // 브라우저 녹화(MediaRecorder)로 나온 mp4는 조각(moof) 방식이라 전체 길이와 색인이 없어, 플레이어에서 진행 바로 넘겨 볼 수 없다.
+  // 영상·소리 데이터는 그대로 두고 표(길이·위치·키 프레임)만 새로 써서 보통 mp4로 바꾼다. 다시 인코딩하지 않으므로 화질은 같다.
+  // 조각 방식이 아니면 null을 돌려준다.
+  function seekableMp4(buf) {
+    const src = new Uint8Array(buf), dv = new DataView(src.buffer, src.byteOffset, src.byteLength);
+    const u32 = (o) => dv.getUint32(o), u64 = (o) => dv.getUint32(o) * 4294967296 + dv.getUint32(o + 4);
+    const kids = (a, b) => {
+      const out = []; let o = a;
+      while (o + 8 <= b) {
+        let s = u32(o), h = 8;
+        const t = String.fromCharCode(src[o + 4], src[o + 5], src[o + 6], src[o + 7]);
+        if (s === 1) { s = u64(o + 8); h = 16; } else if (s === 0) s = b - o;
+        if (s < h || o + s > b) break;
+        out.push({ t, o, a: o + h, b: o + s }); o += s;
+      }
+      return out;
+    };
+    const find = (list, t) => list.find((x) => x.t === t);
+    const raw = (x) => src.subarray(x.o, x.b);
+    const cat = (parts) => { const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0)); let o = 0; parts.forEach((p) => { out.set(p, o); o += p.length; }); return out; };
+    const box = (t, ...parts) => { const body = cat(parts), out = new Uint8Array(8 + body.length); new DataView(out.buffer).setUint32(0, out.length); for (let i = 0; i < 4; i++) out[4 + i] = t.charCodeAt(i); out.set(body, 8); return out; };
+    const ints = (arr) => { const out = new Uint8Array(arr.length * 4), d = new DataView(out.buffer); for (let i = 0; i < arr.length; i++) d.setUint32(i * 4, arr[i] >>> 0); return out; };
+    const str = (s) => Uint8Array.from(s, (ch) => ch.charCodeAt(0));
+    const runs = (arr) => { const out = []; arr.forEach((x) => { const L = out.length; if (L && out[L - 1] === x) out[L - 2]++; else out.push(1, x); }); return out; };   // [개수, 값, 개수, 값 …]
+    // 길이 칸을 고친 사본. 판(version)이 0이면 at0, 1이면 at1 자리.
+    const setDur = (x, at0, at1, val) => { const out = raw(x).slice(), d = new DataView(out.buffer), a = x.a - x.o; if (out[a] === 1) { d.setUint32(a + at1, Math.floor(val / 4294967296)); d.setUint32(a + at1 + 4, val >>> 0); } else d.setUint32(a + at0, val >>> 0); return out; };
+
+    const top = kids(0, src.length), moov = find(top, 'moov');
+    if (!moov || !top.some((x) => x.t === 'moof')) return null;
+    const mk = kids(moov.a, moov.b), mvhd = find(mk, 'mvhd'), mvex = find(mk, 'mvex');
+    const movieTs = u32(mvhd.a + (src[mvhd.a] === 1 ? 20 : 12));
+    const trex = {};
+    if (mvex) kids(mvex.a, mvex.b).filter((x) => x.t === 'trex').forEach((x) => { trex[u32(x.a + 4)] = { dur: u32(x.a + 12), size: u32(x.a + 16), flags: u32(x.a + 20) }; });
+    const tracks = {}, order = [];
+    mk.filter((x) => x.t === 'trak').forEach((tk) => {
+      const tkk = kids(tk.a, tk.b), tkhd = find(tkk, 'tkhd'), mdia = find(tkk, 'mdia');
+      const id = u32(tkhd.a + (src[tkhd.a] === 1 ? 20 : 12));
+      const mdk = kids(mdia.a, mdia.b), mdhd = find(mdk, 'mdhd');
+      tracks[id] = { id, tkk, mdk, ts: u32(mdhd.a + (src[mdhd.a] === 1 ? 20 : 12)), dur: [], size: [], sync: [], cts: [], hasCts: false, chunks: [], t: 0, start: null };
+      order.push(id);
+    });
+    // 조각마다 샘플 길이·크기·키 프레임 여부를 모으고, 데이터 위치를 적어 둔다.
+    const data = []; let dataLen = 0;
+    top.filter((x) => x.t === 'moof').forEach((mf) => {
+      kids(mf.a, mf.b).filter((x) => x.t === 'traf').forEach((tf) => {
+        const tfk = kids(tf.a, tf.b), tfhd = find(tfk, 'tfhd');
+        const tr = tfhd && tracks[u32(tfhd.a + 4)];
+        if (!tr) return;
+        const fl = u32(tfhd.a) & 0xffffff, d = trex[tr.id] || { dur: 0, size: 0, flags: 0 };
+        let p = tfhd.a + 8, baseOff = mf.o, dDur = d.dur, dSize = d.size, dFlags = d.flags;
+        if (fl & 1) { baseOff = u64(p); p += 8; }
+        if (fl & 2) p += 4;
+        if (fl & 8) { dDur = u32(p); p += 4; }
+        if (fl & 0x10) { dSize = u32(p); p += 4; }
+        if (fl & 0x20) { dFlags = u32(p); p += 4; }
+        const tfdt = find(tfk, 'tfdt'), at = tfdt ? (src[tfdt.a] === 1 ? u64(tfdt.a + 4) : u32(tfdt.a + 4)) : null;
+        if (tr.start === null) { tr.start = at || 0; tr.t = tr.start; }
+        else if (at !== null && at > tr.t && tr.dur.length) { tr.dur[tr.dur.length - 1] += at - tr.t; tr.t = at; }   // 조각 사이가 비면 앞 샘플을 그만큼 늘려 소리와 화면이 어긋나지 않게 한다
+        tfk.filter((x) => x.t === 'trun').forEach((tn) => {
+          const f = u32(tn.a) & 0xffffff, n = u32(tn.a + 4);
+          let q = tn.a + 8, off = baseOff, first = null, bytes = 0;
+          if (f & 1) { off = baseOff + dv.getInt32(q); q += 4; }
+          if (f & 4) { first = u32(q); q += 4; }
+          for (let i = 0; i < n; i++) {
+            let du = dDur, sz = dSize, sf = i === 0 && first !== null ? first : dFlags, ct = 0;
+            if (f & 0x100) { du = u32(q); q += 4; }
+            if (f & 0x200) { sz = u32(q); q += 4; }
+            if (f & 0x400) { sf = u32(q); q += 4; }
+            if (f & 0x800) { ct = dv.getInt32(q); q += 4; if (ct) tr.hasCts = true; }
+            tr.dur.push(du); tr.size.push(sz); tr.sync.push(!(sf & 0x10000)); tr.cts.push(ct); tr.t += du; bytes += sz;
+          }
+          if (off + bytes > src.length) throw new Error('mp4 조각이 잘렸습니다');
+          tr.chunks.push({ n, at: dataLen }); data.push(src.subarray(off, off + bytes)); dataLen += bytes;
+        });
+      });
+    });
+    if (!dataLen || dataLen + 8 > 0xffffffff) throw new Error('다시 쌀 수 없는 크기입니다');
+    const build = (base) => {
+      let movieDur = 0;
+      const traks = {};
+      order.forEach((id) => {
+        const tr = tracks[id], total = tr.dur.reduce((x, y) => x + y, 0), start = tr.start || 0;
+        const toMovie = (x) => Math.round(x * movieTs / tr.ts), tkDur = toMovie(start + total);
+        movieDur = Math.max(movieDur, tkDur);
+        const stts = runs(tr.dur), tables = [box('stts', ints([0, stts.length / 2].concat(stts)))];
+        if (tr.hasCts) { const c = runs(tr.cts); tables.push(box('ctts', ints([tr.cts.some((x) => x < 0) ? 0x01000000 : 0, c.length / 2].concat(c)))); }
+        if (tr.sync.some((x) => !x)) { const ss = []; tr.sync.forEach((s, i) => { if (s) ss.push(i + 1); }); tables.push(box('stss', ints([0, ss.length].concat(ss)))); }
+        const stsc = []; tr.chunks.forEach((c, i) => { if (!i || tr.chunks[i - 1].n !== c.n) stsc.push(i + 1, c.n, 1); });
+        tables.push(box('stsc', ints([0, stsc.length / 3].concat(stsc))));
+        tables.push(box('stsz', ints([0, 0, tr.size.length].concat(tr.size))));
+        tables.push(box('stco', ints([0, tr.chunks.length].concat(tr.chunks.map((c) => base + c.at)))));
+        const minf = find(tr.mdk, 'minf'), mik = kids(minf.a, minf.b), stbl = find(mik, 'stbl'), stsd = find(kids(stbl.a, stbl.b), 'stsd');
+        const nStbl = box('stbl', raw(stsd), ...tables);
+        const nMinf = box('minf', ...mik.map((x) => (x.t === 'stbl' ? nStbl : raw(x))));
+        const nMdia = box('mdia', ...tr.mdk.map((x) => (x.t === 'mdhd' ? setDur(x, 16, 24, total) : x.t === 'minf' ? nMinf : raw(x))));
+        const parts = [];
+        tr.tkk.forEach((x) => {
+          if (x.t === 'edts') return;
+          if (x.t === 'tkhd') { parts.push(setDur(x, 20, 28, tkDur)); if (start > 0) parts.push(box('edts', box('elst', ints([0, 2, toMovie(start), 0xffffffff, 0x10000, toMovie(total), 0, 0x10000])))); }   // 늦게 시작하는 트랙은 앞을 비워 둔다
+          else parts.push(x.t === 'mdia' ? nMdia : raw(x));
+        });
+        traks[id] = box('trak', ...parts);
+      });
+      let ti = 0;
+      return box('moov', ...mk.filter((x) => x.t !== 'mvex').map((x) => (x.t === 'mvhd' ? setDur(x, 16, 24, movieDur) : x.t === 'trak' ? traks[order[ti++]] : raw(x))));
+    };
+    const ftyp = box('ftyp', str('isom'), ints([0x200]), str('isomiso2mp41'));
+    const moovOut = build(ftyp.length + build(0).length + 8);
+    const head = new Uint8Array(8); new DataView(head.buffer).setUint32(0, 8 + dataLen); head.set(str('mdat'), 4);
+    return new Blob([ftyp, moovOut, head].concat(data), { type: 'video/mp4' });
+  }
+  // 넘겨 볼 수 있는 파일로 바꿔 돌려준다. 바꾸지 못하면 받은 파일을 그대로 돌려준다.
+  async function seekable(file) {
+    try { const out = seekableMp4(await file.arrayBuffer()); return out ? new File([out], file.name, { type: 'video/mp4' }) : file; } catch (e) { return file; }
+  }
+
   async function make(key, r, onp, ctl) {
     const T = target(key);
     const file = await window.Assets.raw.get(r.src);
@@ -750,9 +886,11 @@
         v.pause(); rec.pause(); base += seg[1] - seg[0];
       }
       if (tail > 0) {
-        // 원본을 다 튼 뒤 끝 화면만 tail초 동안 더 그린다 (소리 없음).
+        // 원본을 다 튼 뒤 끝 화면만 tail초 동안 더 그린다. 원본 소리는 끄고, 끝 화면 효과음 파일이 있으면 그것을 튼다.
         gain.gain.value = 0;
+        const sfx = await endSfx(ac);
         rec.resume();
+        if (sfx) { const bs = ac.createBufferSource(); bs.buffer = sfx; bs.connect(dest); bs.start(); }
         const t0 = performance.now();
         await new Promise((res, rej) => {
           const tick = () => {
@@ -769,7 +907,8 @@
       rec.stop();
       await stopped;
       const type = mime.split(';')[0];
-      return new File([new Blob(chunks, { type })], key + (type === 'video/mp4' ? '.mp4' : '.webm'), { type });
+      const out = new File([new Blob(chunks, { type })], key + (type === 'video/mp4' ? '.mp4' : '.webm'), { type });
+      return type === 'video/mp4' ? seekable(out) : out;   // 플레이어에서 진행 바로 넘겨 볼 수 있게 다시 싼다
     } finally {
       try { if (v.pause) v.pause(); } catch (e) { /* 무시 */ }
       try { if (rec && rec.state !== 'inactive') rec.stop(); } catch (e) { /* 무시 */ }
@@ -1221,5 +1360,5 @@
     const b = window.UI.busy('편집기를 여는 중'); openEditor(el.dataset.key).catch((e) => toast('편집기를 열지 못했습니다: ' + e.message)).then(() => b.done()); return false;
   };
 
-  window.Maker = { shortSkip, needShort, cutEnd, snsPanel, snsReady, sourceRow, setSource, setSubs, setPoster, posterOf, pickFromFolder, parseSrt, target, defaults, make, makeInto, analyze, pick, draw, openEditor };
+  window.Maker = { shortSkip, needShort, cutEnd, snsPanel, snsReady, sourceRow, setSource, setSubs, setPoster, posterOf, pickFromFolder, parseSrt, target, defaults, make, seekable, makeInto, analyze, pick, draw, openEditor };
 })();
